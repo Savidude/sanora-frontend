@@ -1,0 +1,385 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { getRouteApi, Link } from '@tanstack/react-router'
+import { ArrowLeft, BookOpenText, ChevronDown, CircleAlert, Medal, RotateCw, SendHorizontal } from 'lucide-react'
+import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { Button } from '@/components/ui/button'
+import { calendarQuery } from '@/features/calendar/api'
+import { formatLongDate } from '@/features/calendar/dates'
+import { useKeyboardInset } from '@/lib/use-keyboard-inset'
+import { cn } from '@/lib/utils'
+import { episodeKey, episodeQuery } from './api'
+import { ResponseBubble } from './feedback-card'
+import { PromptCard } from './prompt-card'
+import type { Episode } from './types'
+import { useTurn, type TurnStep } from './use-turn'
+
+const route = getRouteApi('/_authenticated/story/$date')
+
+/** `Active Episode - Compact Gloss Vocabulary`: playing through a day's story, turn by turn. */
+export function EpisodePage() {
+  const { date } = route.useParams()
+  const { session } = route.useSearch()
+  const queryClient = useQueryClient()
+
+  // The title and opening scene come from the calendar (usually already cached).
+  const story = useQuery({ ...calendarQuery(date.slice(0, 7)), select: (stories) => stories.find((s) => s.date === date) }).data
+  // A story in progress comes back from its history; otherwise the story starts afresh.
+  const episode = useQuery(episodeQuery(date, session))
+
+  const data = episode.data
+  const navigate = route.useNavigate()
+
+  // Once a new story has started, put its session in the URL (keeping the
+  // conversation cached under it), so reloading the page resumes it.
+  useEffect(() => {
+    if (session || !data) return
+    queryClient.setQueryData(episodeKey(date, data.sessionId), data)
+    void navigate({ search: { session: data.sessionId }, replace: true })
+  }, [session, data, date, queryClient, navigate])
+
+  const [draft, setDraft] = useState('')
+  // A reply that wasn't processed goes back in the box; it's never resent for the learner.
+  const turn = useTurn({ date, session, episode: data, onReplyReturned: (reply) => setDraft((current) => current || reply) })
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    const text = draft.trim()
+    if (!text || turn.busy) return
+    setDraft('')
+    void turn.send(text)
+  }
+
+  // Lifts the reply box above the phone's keyboard, which otherwise covers it.
+  const keyboardInset = useKeyboardInset()
+
+  return (
+    <div
+      className="flex min-h-dvh flex-col bg-surface-subtle"
+      style={{ '--keyboard-inset': `${keyboardInset}px` } as CSSProperties}
+    >
+      <EpisodeHeader date={date} title={story?.title} episode={data} />
+
+      <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-5 px-3.5 pt-[calc(5.5rem+env(safe-area-inset-top))] pb-[calc(9rem+env(safe-area-inset-bottom)+var(--keyboard-inset))]">
+        {episode.isPending ? (
+          <EpisodeSkeleton resuming={session != null} />
+        ) : episode.isError ? (
+          <section role="alert" className="flex flex-col items-center gap-space-sm rounded-md bg-surface-pure p-space-lg text-center shadow-layer-1">
+            <CircleAlert className="size-6 text-error-base" aria-hidden />
+            <h2 className="text-body-lg font-semibold text-text-headline">
+              {session ? "Couldn't load your progress" : "Couldn't start this story"}
+            </h2>
+            <p className="text-body-md text-text-muted">{episode.error.message}</p>
+            <div className="flex flex-wrap justify-center gap-space-sm">
+              <Button variant="secondary" size="sm" onClick={() => void episode.refetch()} disabled={episode.isFetching}>
+                <RotateCw className="size-4" aria-hidden />
+                Try again
+              </Button>
+              {session && (
+                <Button variant="secondary" size="sm" asChild>
+                  <Link to="/story/$date" params={{ date }} search={{}}>
+                    Start from the beginning
+                  </Link>
+                </Button>
+              )}
+            </div>
+          </section>
+        ) : (
+          <Conversation
+            episode={episode.data}
+            prologue={story?.scenario}
+            turn={turn.turn}
+            advanceError={turn.advanceError}
+            onRetryAdvance={() => void turn.retryAdvance()}
+          />
+        )}
+      </main>
+
+      {data && !data.complete && (
+        <ReplyDock
+          draft={draft}
+          onDraftChange={setDraft}
+          onSubmit={submit}
+          busy={turn.busy}
+          sending={turn.turn.step === 'reviewing'}
+          error={turn.sendError}
+          keyboardOpen={keyboardInset > 0}
+        />
+      )}
+    </div>
+  )
+}
+
+function EpisodeHeader({ date, title, episode }: { date: string; title?: string; episode?: Episode }) {
+  const total = episode?.totalTurns
+  const percent = !episode || !total ? 0 : episode.complete ? 100 : Math.round((Math.max(episode.currentState - 1, 0) / total) * 100)
+
+  return (
+    <header className="fixed inset-x-0 top-0 z-40 border-b border-border-subtle bg-surface-pure/95 pt-[env(safe-area-inset-top)] shadow-layer-1 backdrop-blur-xl">
+      <div className="mx-auto flex h-16 w-full max-w-xl items-center justify-between gap-space-sm px-space-md">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <Link
+            to="/"
+            aria-label="Back to calendar"
+            className="flex size-9 shrink-0 items-center justify-center rounded-full text-text-body transition-colors outline-none hover:bg-surface-muted hover:text-text-headline focus-visible:ring-3 focus-visible:ring-primary-container/30 active:scale-95"
+          >
+            <ArrowLeft className="size-5" aria-hidden />
+          </Link>
+          <div className="flex min-w-0 flex-col">
+            <p className="flex items-center gap-1.5 text-label-sm tracking-widest text-primary uppercase">
+              <span className="size-1.5 rounded-full bg-primary-container motion-safe:animate-pulse" aria-hidden />
+              <time dateTime={date}>{formatLongDate(date)}</time>
+            </p>
+            <h1 className="truncate text-body-lg font-extrabold tracking-tight text-text-headline">{title ?? 'Daily Story'}</h1>
+          </div>
+        </div>
+        {episode && total != null && (
+          <p className="shrink-0 rounded-full border border-container-blue-soft bg-container-blue-subtle px-2.5 py-1 text-label-sm text-primary">
+            {episode.complete ? 'Complete' : `Turn ${Math.min(episode.currentState, total)} of ${total}`}
+          </p>
+        )}
+      </div>
+      <div
+        role="progressbar"
+        aria-label="Story progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={percent}
+        className="h-1 w-full overflow-hidden bg-surface-muted"
+      >
+        <div className="h-full rounded-r-full bg-linear-to-r from-primary to-accent-electric transition-all duration-300" style={{ width: `${percent}%` }} />
+      </div>
+    </header>
+  )
+}
+
+type ConversationProps = {
+  episode: Episode
+  prologue?: string
+  turn: TurnStep
+  /** The story couldn't go on after the last reply. */
+  advanceError?: string
+  onRetryAdvance: () => void
+}
+
+function Conversation({ episode, prologue, turn, advanceError, onRetryAdvance }: ConversationProps) {
+  const pendingReply = turn.step === 'reviewing' ? turn.reply : undefined
+  const latestReviewRef = useRef<HTMLDivElement>(null)
+  const typingRef = useRef<HTMLDivElement>(null)
+  const lastAnswered = episode.turns.findLastIndex((turn) => turn.response)
+
+  // When a review arrives, scroll so it sits at the top with the next scene below it.
+  useEffect(() => {
+    if (lastAnswered >= 0) latestReviewRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
+  }, [lastAnswered])
+
+  useEffect(() => {
+    if (pendingReply != null) typingRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' })
+  }, [pendingReply])
+
+  return (
+    <>
+      {prologue && <PrologueCard text={prologue} />}
+
+      {episode.turns.map((turn, i) => {
+        const isOpen = !turn.response && !episode.complete
+        // Once the story is complete, its last message is the ending rather than a question.
+        const isEnding = !turn.response && episode.complete
+        // The conversation always runs from the story's beginning, so turn i is story state i + 1.
+        const number = i + 1
+        return (
+          <Fragment key={i}>
+            <div className="flex flex-col gap-5">
+              <TurnDivider label={isEnding ? 'The end' : `Turn ${number} • Read & respond`} />
+              <PromptCard prompt={turn.prompt} number={number} active={isOpen} ending={isEnding} />
+            </div>
+            {turn.response && (
+              <div ref={i === lastAnswered ? latestReviewRef : undefined} className="scroll-mt-24">
+                <ResponseBubble text={turn.response.text} feedback={turn.response.feedback} />
+              </div>
+            )}
+          </Fragment>
+        )
+      })}
+
+      {pendingReply != null && (
+        <div ref={typingRef} className="flex scroll-mb-40 flex-col gap-space-sm">
+          <div className="ml-auto flex max-w-[88%] flex-col items-end gap-1.5">
+            <p className="pr-1 text-label-sm tracking-wider text-text-muted uppercase">You said</p>
+            <p lang="fi" className="rounded-lg rounded-tr-sm bg-text-headline px-4 py-3 text-body-lg font-semibold text-on-primary opacity-80 shadow-layer-1">
+              “{pendingReply}”
+            </p>
+          </div>
+          <TypingIndicator label="Tutor is reading your reply…" />
+        </div>
+      )}
+
+      {turn.step === 'advancing' && <TypingIndicator label="Tutor is writing…" />}
+
+      {advanceError && (
+        <section role="alert" className="flex flex-col items-center gap-space-sm rounded-md bg-surface-pure p-space-md text-center shadow-layer-1">
+          <CircleAlert className="size-5 text-error-base" aria-hidden />
+          <p className="text-body-md font-semibold text-text-headline">Couldn't get the next part of the story</p>
+          <p className="text-label-md font-normal text-text-muted">{advanceError}</p>
+          <Button variant="secondary" size="sm" onClick={onRetryAdvance}>
+            <RotateCw className="size-4" aria-hidden />
+            Retry
+          </Button>
+        </section>
+      )}
+
+      {episode.complete && <StoryComplete turns={episode.totalTurns} />}
+    </>
+  )
+}
+
+function PrologueCard({ text }: { text: string }) {
+  const [open, setOpen] = useState(true)
+  const bodyId = useId()
+
+  return (
+    <section className="mt-space-sm overflow-hidden rounded-lg border border-border-subtle bg-surface-pure shadow-layer-1 ring-1 ring-primary/20">
+      <h2>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={bodyId}
+          onClick={() => setOpen((isOpen) => !isOpen)}
+          className="flex w-full cursor-pointer items-center justify-between gap-space-sm border-b border-surface-muted p-3.5 pb-2.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-primary-container/30 focus-visible:ring-inset"
+        >
+          <span className="flex items-center gap-2.5">
+            <span className="flex size-8 shrink-0 items-center justify-center rounded-md border border-container-blue-soft bg-container-blue-subtle text-primary">
+              <BookOpenText className="size-4.5" aria-hidden />
+            </span>
+            <span className="text-label-sm tracking-wider text-primary uppercase">Background story (prologue)</span>
+          </span>
+          <ChevronDown className={cn('size-4.5 shrink-0 text-text-body transition-transform', open && 'rotate-180')} aria-hidden />
+        </button>
+      </h2>
+      <div id={bodyId} hidden={!open} className="bg-surface-subtle px-4 py-3.5">
+        <blockquote lang="en" className="border-l-2 border-primary pl-3.5 text-body-md leading-relaxed text-text-body italic">
+          {text}
+        </blockquote>
+      </div>
+    </section>
+  )
+}
+
+function TurnDivider({ label }: { label: string }) {
+  return (
+    <div className="flex items-center justify-center gap-space-sm py-1">
+      <span className="h-px flex-1 bg-border-subtle" aria-hidden />
+      <h2 className="rounded-full bg-surface-muted px-2 py-0.5 text-label-sm tracking-widest text-text-muted uppercase">
+        {label}
+      </h2>
+      <span className="h-px flex-1 bg-border-subtle" aria-hidden />
+    </div>
+  )
+}
+
+function TypingIndicator({ label }: { label: string }) {
+  return (
+    <div role="status" className="mr-auto flex items-center gap-2 rounded-lg rounded-tl-sm border border-border-subtle bg-surface-pure px-4 py-3 shadow-layer-1">
+      <span className="flex gap-1" aria-hidden>
+        {[0, 150, 300].map((delay) => (
+          <span key={delay} className="size-1.5 rounded-full bg-primary motion-safe:animate-bounce" style={{ animationDelay: `${delay}ms` }} />
+        ))}
+      </span>
+      <span className="text-label-md text-text-muted">{label}</span>
+    </div>
+  )
+}
+
+function StoryComplete({ turns }: { turns: number }) {
+  return (
+    <section className="flex flex-col items-center gap-space-sm rounded-lg border border-container-blue-soft bg-surface-pure p-space-lg text-center shadow-layer-2">
+      <span className="flex size-11 items-center justify-center rounded-full bg-container-blue-subtle text-primary">
+        <Medal className="size-6" aria-hidden />
+      </span>
+      <h2 className="text-headline-md text-text-headline">Story complete</h2>
+      <p className="text-body-md text-text-muted">You finished all {turns} turns. Hienoa työtä!</p>
+      <Button asChild className="mt-space-xs w-full shadow-layer-2">
+        <Link to="/">
+          <ArrowLeft className="size-4.5" aria-hidden />
+          Back to Calendar
+        </Link>
+      </Button>
+    </section>
+  )
+}
+
+function EpisodeSkeleton({ resuming }: { resuming: boolean }) {
+  return (
+    <div role="status" className="flex flex-col gap-5">
+      <p className="flex items-center justify-center gap-space-sm text-label-md text-text-muted">
+        <span className="size-1.5 rounded-full bg-primary motion-safe:animate-pulse" aria-hidden />
+        {resuming ? 'Loading your progress…' : 'Setting the scene…'}
+      </p>
+      <div className="flex flex-col gap-5 motion-safe:animate-pulse" aria-hidden>
+      <div className="h-16 rounded-lg bg-surface-pure shadow-layer-1" />
+      <div className="mx-auto h-4 w-40 rounded-full bg-surface-muted" />
+      <div className="flex w-[92%] flex-col gap-3 rounded-lg bg-surface-pure p-space-md shadow-layer-1">
+        <div className="h-3 w-1/3 rounded-full bg-surface-muted" />
+        <div className="h-4 w-full rounded-full bg-surface-muted" />
+        <div className="h-4 w-5/6 rounded-full bg-surface-muted" />
+        <div className="h-4 w-2/3 rounded-full bg-surface-muted" />
+        <div className="h-12 rounded-md bg-container-blue-subtle" />
+      </div>
+      </div>
+    </div>
+  )
+}
+
+type ReplyDockProps = {
+  draft: string
+  onDraftChange: (draft: string) => void
+  onSubmit: (event: FormEvent) => void
+  /** No reply can be sent until the turn in progress is over. */
+  busy: boolean
+  /** The reply is being reviewed. */
+  sending: boolean
+  error?: string
+  /** The keyboard covers the home indicator, so the safe-area padding isn't needed. */
+  keyboardOpen: boolean
+}
+
+function ReplyDock({ draft, onDraftChange, onSubmit, busy, sending, error, keyboardOpen }: ReplyDockProps) {
+  return (
+    <div
+      className={cn(
+        'pointer-events-none fixed inset-x-0 bottom-(--keyboard-inset) z-30 bg-linear-to-t from-surface-pure via-surface-pure/95 to-surface-pure/0 px-3 pt-6',
+        keyboardOpen ? 'pb-2' : 'pb-[calc(0.625rem+env(safe-area-inset-bottom))]',
+      )}
+    >
+      <div className="pointer-events-auto mx-auto flex max-w-xl flex-col gap-space-sm">
+        {error && (
+          <p role="alert" className="flex items-center gap-1.5 rounded-md border border-error-base/20 bg-error-container px-3 py-2 text-label-md text-on-error-container">
+            <CircleAlert className="size-4 shrink-0 text-error-base" aria-hidden />
+            {error}
+          </p>
+        )}
+        <form onSubmit={onSubmit} className="flex items-center gap-1.5 rounded-lg border border-border-subtle bg-surface-pure p-1.5 shadow-layer-3">
+          <input
+            type="text"
+            lang="fi"
+            aria-label="Your reply in Finnish"
+            placeholder="Type your reply in Finnish…"
+            autoComplete="off"
+            autoCapitalize="sentences"
+            value={draft}
+            onChange={(event) => onDraftChange(event.target.value)}
+            disabled={busy}
+            className="min-w-0 flex-1 bg-transparent px-2.5 text-body-md font-medium text-text-headline outline-none placeholder:text-text-muted disabled:opacity-60"
+          />
+          <button
+            type="submit"
+            disabled={busy || draft.trim() === ''}
+            className="flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-md bg-text-headline px-4 text-label-md text-on-primary shadow-layer-1 transition-all outline-none hover:bg-inverse-surface focus-visible:ring-3 focus-visible:ring-primary-container/30 active:scale-95 disabled:cursor-default disabled:opacity-50"
+          >
+            {sending ? 'Sending…' : 'Send'}
+            <SendHorizontal className="size-4" aria-hidden />
+          </button>
+        </form>
+      </div>
+    </div>
+  )
+}

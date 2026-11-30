@@ -1,0 +1,127 @@
+/**
+ * Shapes for the story play-through. The `Tutor*` / `Daily*` types mirror the
+ * messaging API (see `samples/openapi.json`); the rest are what the screen
+ * renders, mapped from those in `api.ts`.
+ */
+
+export type TutorHint = { finnish: string; english: string }
+export type TutorCorrection = { finnish: string; english: string }
+export type TutorResponseResult = 'correct' | 'minor' | 'incorrect'
+
+export type TutorResponseReview = {
+  result: TutorResponseResult
+  translation_en?: string | null
+  feedback: string
+  error_details?: {
+    user_mistake: string
+    corrections: TutorCorrection[]
+    explanation: string
+  } | null
+}
+
+/** Response of `POST /api/v1/daily/chat/initialize` and `.../advance`. */
+export type DailyTutorResponse = {
+  /** The tutor's prompt in Finnish, with English glosses in brackets. Its last sentence is the question. */
+  message: string
+  message_en: string | null
+  hints: TutorHint[]
+  current_story_state: number
+  total_story_states: number
+  story_complete: boolean
+  response_review?: TutorResponseReview | null
+  session_id: string
+}
+
+/** Response of `POST /api/v1/daily/chat/continue`: only the review of the learner's reply. */
+export type DailyReviewResponse = {
+  session_id: string
+  response_review: TutorResponseReview
+}
+
+/** A tutor response as stored in the session's history (no `session_id` of its own). */
+export type TutorResponse = Omit<DailyTutorResponse, 'session_id'>
+
+/** One entry of a session's history: something the learner sent, or the tutor's answer. */
+export type HistoryMessage =
+  | { role: 'user'; created_at: string; message: string }
+  | { role: 'tutor'; created_at: string; tutor_response: TutorResponse }
+
+/** Response of `GET /api/v1/daily/chat/history?session_id=…`: the session's messages, oldest first. */
+export type DailyHistoryResponse = {
+  session_id: string
+  messages: HistoryMessage[]
+}
+
+/** A word or phrase the learner can use in their reply. */
+export type Hint = {
+  finnish: string
+  english: string
+}
+
+/** One step of the story: a scene in Finnish that ends by asking the learner to act. */
+export type StoryPrompt = {
+  /**
+   * The scene in Finnish, as the tutor writes it: harder words carry an English
+   * gloss in brackets right after them, e.g. `kuiskauksen (a whisper)`.
+   */
+  finnish: string
+  /** A fluent English translation of the whole prompt. */
+  english?: string
+  hints: Hint[]
+}
+
+export type Correction = {
+  finnish: string
+  english?: string
+}
+
+/** How the tutor rated the learner's reply. `minor` is understandable but has a small mistake. */
+export type FeedbackResult = TutorResponseResult
+
+export type Feedback = {
+  result: FeedbackResult
+  /** Short opener, e.g. "Great job!" or "Good effort!". */
+  headline: string
+  /** The rest of the tutor's comment. May be empty when the comment was only the headline. */
+  message: string
+  /** The learner's reply in English, when the tutor gives one. */
+  translation?: string
+  error?: {
+    /** The part of the reply that was wrong, as the learner wrote it. */
+    mistake: string
+    /** Words in `mistake` that the corrections change; they are struck through. */
+    wrongWords: string[]
+    /** In English. `backticks` mark Finnish words, `**bold**` the correct form. */
+    explanation: string
+    corrections: Correction[]
+  }
+}
+
+export type Turn = {
+  prompt: StoryPrompt
+  /** Missing until the learner has answered this prompt. */
+  response?: {
+    text: string
+    /** Missing if the tutor didn't review this reply. */
+    feedback?: Feedback
+  }
+}
+
+export type Episode = {
+  /** Sent with every `continue` request. */
+  sessionId: string
+  /** The story state the open turn is at, counting from 1. */
+  currentState: number
+  totalTurns: number
+  /** Answered turns, then the open one. Once the story is complete, the last one is its ending. */
+  turns: Turn[]
+  complete: boolean
+}
+
+/** The story going on after an answered turn (`advance`, or the next tutor message in history). */
+export type AdvanceResult = Omit<Episode, 'turns'> & {
+  /** The answered turn's review, repeated. Only used if the turn has none yet. */
+  feedback?: Feedback
+  /** The tutor's next message: the next prompt, or the ending once the story is complete. */
+  next: StoryPrompt
+}

@@ -1,0 +1,170 @@
+import type { DailyHistoryResponse, DailyTutorResponse } from '@/features/episode/types'
+import { calendarResponse } from './calendar-api'
+
+/** A real `initialize` response, from the backend. */
+export const initializeResponse: DailyTutorResponse = {
+  message:
+    'Näet tumman varjon (dark shadow) liikkuvan lasisaarella (on the glass island), kun kello soi taas kovaa, ja huomaat ruosteisen metallilaatikon (rusted metal box) kivillä lähellä veden rajaa (water\'s edge). Soudatko (Do you row) lähemmäs (closer) saarta katsomaan, mitä laatikon sisällä (inside the box) on?',
+  message_en:
+    "You see a dark shadow move across the glass island as the bell rings loud again, and you notice a rusted metal box sitting on the rocks near the water's edge. Do you row closer to the island to see what is inside the box?",
+  hints: [
+    { finnish: 'soutaa', english: 'to row' },
+    { finnish: 'lähemmäs', english: 'closer' },
+    { finnish: 'tutkia', english: 'to investigate' },
+    { finnish: 'saari', english: 'island' },
+  ],
+  current_story_state: 1,
+  total_story_states: 63,
+  story_complete: false,
+  response_review: null,
+  session_id: 'a9df9bf916f149f5a02548b04d2b3f41',
+}
+
+/** `message` in the current format: every word translated in `[[ ]]`, hard ones also glossed in brackets. */
+export const translatedMessage =
+  'Arthur[[Arthur]] istuutuu[[sits down]](sits down) ja[[and]] näkee[[sees]] tyhjän[[empty]] kupin[[cup]]—mutta[[but]] nyt[[now]] reunassa[[on the rim]](on the rim) on[[there is]] kiinni[[stuck]](stuck) pieni[[small]] lappu[[note]]. Otatko[[do you pick up]](do you pick up) lapun[[the note]] lukeaksesi[[to read]](to read), mitä[[what]] siinä[[it]] lukee[[says]]?'
+
+/** A real `history` response: the opening scene, the learner's reply, and the tutor's review and next scene. */
+export const historyResponse: DailyHistoryResponse = {
+  session_id: 'a2a77a4f56c9489cad14bb8e2fa8de10',
+  messages: [
+    {
+      role: 'tutor',
+      created_at: '2026-11-29T15:36:11.287066Z',
+      tutor_response: {
+        message:
+          'Arthur palaa[[returns]] (returns) tuolilleen[[to his chair]] (to his chair) ja näkee[[sees]] tyhjän[[empty]] kupin[[cup]]—mutta[[but]] nyt[[now]] sen[[its]] reunassa[[on its rim]] (on the rim) on kiinni[[attached]] (stuck) pieni[[small]] lappu[[note]] (note). Otatko[[do you pick up]] (do you pick up) lapun[[the note]] lukeaksesi[[to read]] (in order to read) sen[[it]]?',
+        message_en:
+          'Arthur returns to his chair and sees the empty cup—but now there is a small note stuck to its rim. Do you pick up the note to read it?',
+        hints: [
+          { finnish: 'ottaa', english: 'to take' },
+          { finnish: 'lappu', english: 'note' },
+          { finnish: 'lukea', english: 'to read' },
+          { finnish: 'nostaa', english: 'to lift' },
+        ],
+        current_story_state: 1,
+        total_story_states: 25,
+        story_complete: false,
+        response_review: null,
+      },
+    },
+    { role: 'user', created_at: '2026-11-29T15:38:22.564933Z', message: 'Otan viestin ja luen sen' },
+    {
+      role: 'tutor',
+      created_at: '2026-11-29T15:39:02.863008Z',
+      tutor_response: {
+        message:
+          'Sinä luet[[read]] lapun[[the note]] (the note) kupissa[[on the cup]]. Siinä[[in it]] lukee[[says]]: \\"Lähde[[leave]] (leave) nyt[[now]]. Minä tiedän[[know]], missä[[where]] sinä olet[[are]].\\" Kätesi[[your hands]] (your hands) tärisevät[[shake]] (are shaking), kun[[as]] pidät[[you hold]] paperia[[the paper]]. Menetkö[[do you go]] keittiöön[[to the kitchen]] (to the kitchen) etsimään[[to find]] (to look for) jotakuta[[someone]] (someone), joka[[who]] voi[[can]] auttaa[[help]]?',
+        message_en:
+          'You read the note on the cup. It says: "Leave now. I know where you are." Your hands shake as you hold the paper. Do you go to the kitchen to find someone who can help?',
+        hints: [
+          { finnish: 'keittiöön', english: 'to the kitchen' },
+          { finnish: 'etsiä', english: 'to find' },
+          { finnish: 'apua', english: 'help' },
+          { finnish: 'mennä', english: 'to go' },
+        ],
+        current_story_state: 2,
+        total_story_states: 25,
+        story_complete: false,
+        response_review: {
+          result: 'correct',
+          translation_en: 'I take the message and read it.',
+          feedback: 'Great! Your sentence is completely correct and natural.',
+          error_details: null,
+        },
+      },
+    },
+  ],
+}
+
+/** A real tutor response (now from `advance`) to "Soudan lähemmäs saari", a reply with a minor mistake. */
+export const continueMinorResponse: DailyTutorResponse = {
+  message:
+    'Leo soutaa lähemmäs (closer) lasisaarta ja löytää ruostuneen (rusted) metallilaatikon rannalta, samalla kun majakanvartija (lighthouse guard) katsoo ylhäältä (from above). Avaatko laatikon nähdäksesi (to see), mitä sisällä on?',
+  message_en:
+    'Leo rows closer to the glass island and finds the rusted metal box on the shore, while the lighthouse guard watches from above. Do you open the box to see what is inside?',
+  hints: [
+    { finnish: 'avata', english: 'to open' },
+    { finnish: 'kartta', english: 'map' },
+    { finnish: 'tutkia', english: 'to examine' },
+    { finnish: 'salaisuus', english: 'secret' },
+  ],
+  current_story_state: 2,
+  total_story_states: 63,
+  story_complete: false,
+  response_review: {
+    result: 'minor',
+    translation_en: null,
+    feedback: 'Good effort! Your meaning is completely clear. Just check the case ending for the island.',
+    error_details: {
+      user_mistake: 'Soudan lähemmäs saari',
+      corrections: [{ finnish: 'Soudan lähemmäs saarta.', english: 'I row closer to the island.' }],
+      explanation:
+        'After the word `lähemmäs` (closer to), the noun should be in the partitive case: **saarta** instead of the basic form `saari`.',
+    },
+  },
+  session_id: 'a9df9bf916f149f5a02548b04d2b3f41',
+}
+
+export const continueCorrectResponse: DailyTutorResponse = {
+  ...continueMinorResponse,
+  response_review: {
+    result: 'correct',
+    translation_en: 'I row closer to the island.',
+    feedback: 'Great job! Your sentence is completely correct and natural.',
+    error_details: null,
+  },
+}
+
+export const continueIncorrectResponse: DailyTutorResponse = {
+  ...continueMinorResponse,
+  response_review: {
+    result: 'incorrect',
+    translation_en: null,
+    feedback: 'Close! Remember to use the first-person verb form when talking about what you do.',
+    error_details: {
+      user_mistake: 'Souda lähemmäs',
+      corrections: [
+        { finnish: 'Soudan lähemmäs.', english: 'I row closer.' },
+        { finnish: 'Soudan lähemmäs saarta.', english: 'I row closer to the island.' },
+      ],
+      explanation: 'When saying what you do (I), add the personal ending -n to the verb stem: `soudan` ("I row"). The form `souda` is a command meaning "Row!".',
+    },
+  },
+}
+
+type Handler = (body: unknown) => Response | Promise<Response>
+
+/**
+ * Answers the calendar with `calendarResponse`, and the story endpoints with
+ * the given handlers. By default a turn is `turn` (the minor-mistake sample):
+ * `continue` returns its review and `advance` the whole response.
+ */
+export function mockStoryApi(
+  today: string,
+  {
+    turn = continueMinorResponse,
+    initialize = () => Response.json(initializeResponse),
+    continue: continueChat = () => Response.json({ session_id: turn.session_id, response_review: turn.response_review }),
+    advance = () => Response.json(turn),
+    history = () => Response.json(historyResponse),
+  }: {
+    turn?: DailyTutorResponse
+    initialize?: Handler
+    continue?: Handler
+    advance?: Handler
+    history?: (sessionId: string | null) => Response
+  } = {},
+) {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const url = String(input)
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : undefined
+    if (url.endsWith('/api/v1/daily/chat/initialize')) return initialize(body)
+    if (url.endsWith('/api/v1/daily/chat/continue')) return continueChat(body)
+    if (url.endsWith('/api/v1/daily/chat/advance')) return advance(body)
+    if (url.includes('/api/v1/daily/chat/history?')) return history(new URL(url).searchParams.get('session_id'))
+    const month = /calendar\/(\d{4}-\d{2})$/.exec(url)?.[1]
+    if (month) return Response.json(calendarResponse(month, today))
+    return new Response('Not found', { status: 404 })
+  })
+}
