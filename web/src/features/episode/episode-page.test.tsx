@@ -79,7 +79,7 @@ describe('EpisodePage', () => {
     expect(await firstScene()).toBeInTheDocument()
     expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/initialize$/), expect.objectContaining({ body: JSON.stringify({ date: '2026-11-16' }) }))
     expect(historyCalls()).toHaveLength(0)
-    expect(screen.getByText('Turn 1 of 63')).toBeInTheDocument()
+    await expectTurnLabel('Turn 1 of 63')
   })
 
   it('continues a story in progress from its history', async () => {
@@ -95,7 +95,7 @@ describe('EpisodePage', () => {
       expect.objectContaining({ method: 'GET', headers: expect.objectContaining({ Authorization: 'id-token' }) }),
     )
     expect(initializeCalls()).toHaveLength(0)
-    expect(screen.getByText('Turn 2 of 25')).toBeInTheDocument()
+    await expectTurnLabel('Turn 2 of 25')
 
     // The earlier scene, the learner's reply and its review are all back.
     expect(screen.getByRole('article', { name: 'Scene 1' })).toHaveTextContent(/Arthur palaa/)
@@ -142,7 +142,7 @@ describe('EpisodePage', () => {
     const question = within(scene).getByText('Kysymys').parentElement!
     expect(question).toHaveTextContent(/^KysymysSoudatko.*lähemmäs.*saarta katsomaan, mitä laatikon sisällä.*on\?$/)
     expect(question).not.toHaveTextContent('Näet')
-    expect(screen.getByText('Turn 1 of 63')).toBeInTheDocument()
+    await expectTurnLabel('Turn 1 of 63')
   })
 
   it('shows glosses straight away and other translations when a word is tapped', async () => {
@@ -236,7 +236,7 @@ describe('EpisodePage', () => {
 
     const next = screen.getByRole('article', { name: 'Scene 2' })
     expect(within(next).getByText('majakanvartija', { selector: 'span.font-semibold' }).parentElement).toHaveTextContent('lighthouse guard')
-    expect(screen.getByText('Turn 2 of 63')).toBeInTheDocument()
+    await expectTurnLabel('Turn 2 of 63')
     expect(screen.getByRole('textbox', { name: 'Your reply in Finnish' })).toHaveValue('')
   })
 
@@ -293,7 +293,7 @@ describe('EpisodePage', () => {
     expect(ending).toHaveTextContent('Majakan valo syttyy, ja tarina päättyy. Kiitos!')
     expect(within(ending).queryByText('Kysymys')).not.toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Story complete' })).toBeInTheDocument()
-    expect(screen.getByText('Complete')).toBeInTheDocument()
+    await expectTurnLabel('Complete')
     expect(screen.queryByRole('textbox', { name: 'Your reply in Finnish' })).not.toBeInTheDocument()
   })
 })
@@ -394,7 +394,7 @@ describe('EpisodePage turns (review, then story)', () => {
     expect(replyBox()).toHaveValue('Uusi vastaus')
     expect(screen.getByText('“Otan viestin ja luen sen”')).toBeInTheDocument()
     expect(screen.getByRole('article', { name: 'Scene 2' })).toHaveTextContent(/Sinä luet/)
-    expect(screen.getByText('Turn 2 of 25')).toBeInTheDocument()
+    await expectTurnLabel('Turn 2 of 25')
     expect(callsTo('/chat/continue')).toHaveLength(1)
   })
 
@@ -435,7 +435,7 @@ describe('EpisodePage turns (review, then story)', () => {
     await firstScene()
     await sendReply(user, 'Otan viestin ja luen sen')
 
-    expect(await screen.findByText('Turn 2 of 25')).toBeInTheDocument()
+    await expectTurnLabel('Turn 2 of 25')
     expect(screen.getByRole('article', { name: 'Scene 2' })).toHaveTextContent(/Sinä luet/)
     expect(screen.getAllByRole('region', { name: 'Feedback' })).toHaveLength(1)
     expect(replyBox()).toBeEnabled()
@@ -476,6 +476,13 @@ async function openStoryInProgress(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('button', { name: /November 16, in progress/ }))
   await user.click(screen.getByRole('button', { name: /See Story Details/ }))
   await user.click(await screen.findByRole('button', { name: /Continue Story Roleplay/ }))
+}
+
+/** The header pill shows a percentage first; toggle it to the turn count. */
+async function expectTurnLabel(label: string) {
+  const user = userEvent.setup()
+  await user.click(await screen.findByRole('button', { name: 'Show progress as a turn count' }))
+  expect(await screen.findByText(label)).toBeInTheDocument()
 }
 
 async function sendReply(user: ReturnType<typeof userEvent.setup>, text: string) {
