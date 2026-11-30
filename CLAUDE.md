@@ -15,6 +15,10 @@ This repository is being rebuilt from scratch. The previous frontend was deleted
 
 Routes are file-based (`web/src/routes/`). The TanStack Router Vite plugin regenerates `src/routeTree.gen.ts`, which is committed so `tsc -b` works on a fresh clone. After adding a route, run `npm run dev` or `npx vite build` once before `tsc`.
 
+## Deployment
+
+Hosted on AWS Amplify Hosting, created by a CDK stack in a separate project. `amplify.yml` at the repo root builds the `web/` app (monorepo `appRoot: web`) and publishes `web/dist`. The Amplify app needs the `VITE_COGNITO_USER_POOL_ID`, `VITE_COGNITO_USER_POOL_CLIENT_ID` and `VITE_API_BASE_URL` environment variables, `AMPLIFY_MONOREPO_APP_ROOT=web`, and an SPA rewrite rule (non-file paths → `/index.html`, status 200) so TanStack Router deep links and reloads work.
+
 ## Code layout
 
 - `web/src/index.css`: the Tailwind `@theme` built from DESIGN.md. Tailwind's default colours, type scale, radii and shadows are cleared, so only design tokens work (`rounded` = 0.5rem, `rounded-lg` = 1rem, `shadow-layer-1/2/3`).
