@@ -18,6 +18,7 @@ import { Button } from '@/components/ui/button'
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { formatFinnishDate, progressPercent } from '@/features/calendar/dates'
 import type { CalendarStory } from '@/features/calendar/types'
+import { savedSession } from '@/features/episode/saved-sessions'
 
 type StoryPreviewSheetProps = {
   story: CalendarStory | undefined
@@ -59,7 +60,7 @@ export function StoryPreviewSheet({ story, onClose, onPlay, onReview }: StoryPre
 
             <div className="flex flex-col gap-space-sm pt-space-xs">
               <PlayButton story={story} onPlay={onPlay} />
-              {story.status === 'complete' && (
+              {story.status === 'complete' && (story.session_id ?? savedSession(story.date)) && (
                 <Button
                   variant="secondary"
                   size="sm"

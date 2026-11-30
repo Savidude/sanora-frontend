@@ -1,4 +1,5 @@
 import { screen, waitFor } from '@testing-library/react'
+import { saveSession } from '@/features/episode/saved-sessions'
 import userEvent from '@testing-library/user-event'
 import { fetchAuthSession, getCurrentUser } from 'aws-amplify/auth'
 import { renderApp } from '@/test/app'
@@ -119,6 +120,7 @@ describe('Story Preview (Completed)', () => {
   }
 
   it('summarises the finished story and offers a replay or a review', async () => {
+    saveSession('2026-11-20', 'session-1')
     const dialog = await openCompleted()
     expect(dialog).toHaveTextContent('Perjantai • 20. Marraskuuta')
     expect(dialog).toHaveTextContent('Completed')

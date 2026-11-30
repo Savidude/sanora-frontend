@@ -111,6 +111,8 @@ export function EpisodePage() {
 
 function EpisodeHeader({ date, title, episode }: { date: string; title?: string; episode?: Episode }) {
   const total = episode?.totalTurns
+  // The percentage is shown by default; the pill toggles to the turn count.
+  const [showTurns, setShowTurns] = useState(false)
   const percent = !episode || !total ? 0 : episode.complete ? 100 : Math.round((Math.max(episode.currentState - 1, 0) / total) * 100)
 
   return (
@@ -133,9 +135,14 @@ function EpisodeHeader({ date, title, episode }: { date: string; title?: string;
           </div>
         </div>
         {episode && total != null && (
-          <p className="shrink-0 rounded-full border border-container-blue-soft bg-container-blue-subtle px-2.5 py-1 text-label-sm text-primary">
-            {episode.complete ? 'Complete' : `Turn ${Math.min(episode.currentState, total)} of ${total}`}
-          </p>
+          <button
+            type="button"
+            aria-label={showTurns ? 'Show progress as a percentage' : 'Show progress as a turn count'}
+            onClick={() => setShowTurns((turns) => !turns)}
+            className="shrink-0 cursor-pointer rounded-full border border-container-blue-soft bg-container-blue-subtle px-2.5 py-1 text-label-sm text-primary outline-none transition-all focus-visible:ring-3 focus-visible:ring-primary-container/30 active:scale-95"
+          >
+            {showTurns ? (episode.complete ? 'Complete' : `Turn ${Math.min(episode.currentState, total)} of ${total}`) : `${percent}%`}
+          </button>
         )}
       </div>
       <div

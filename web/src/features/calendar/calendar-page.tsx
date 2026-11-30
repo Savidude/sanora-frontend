@@ -33,9 +33,8 @@ function canPreview(story: CalendarStory, todayKey: string) {
   return story.date <= todayKey
 }
 
-// The screens these lead to (the conversation review, the full catch-up list) aren't built yet.
+// The full catch-up list isn't built yet.
 function viewAllCatchUp() {}
-function reviewStory() {}
 
 export function CalendarPage() {
   const user = route.useLoaderData()
@@ -60,6 +59,12 @@ export function CalendarPage() {
     // A story in progress carries on from its session's history; others start afresh.
     const session = story.status === 'active' ? (story.session_id ?? savedSession(story.date)) : undefined
     void navigate({ to: '/story/$date', params: { date: story.date }, search: session ? { session } : {} })
+  }
+
+  function reviewStory(story: CalendarStory) {
+    // Reopens the finished conversation from its history, read from the beginning.
+    const session = story.session_id ?? savedSession(story.date)
+    if (session) void navigate({ to: '/story/$date', params: { date: story.date }, search: { session } })
   }
 
   const catchUp = stories
