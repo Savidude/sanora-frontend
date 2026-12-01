@@ -20,6 +20,8 @@ type MonthCalendarProps = {
   storiesByDate: Map<string, CalendarStory>
   selectedDate: string | null
   onSelectDate: (dateKey: string) => void
+  /** Double-click on a day: open its story details. */
+  onOpenDate: (dateKey: string) => void
   onChangeMonth: (delta: number) => void
   /** The month's stories are still loading: days show without markers and can't be picked yet. */
   loading?: boolean
@@ -31,6 +33,7 @@ export function MonthCalendar({
   storiesByDate,
   selectedDate,
   onSelectDate,
+  onOpenDate,
   onChangeMonth,
   loading = false,
 }: MonthCalendarProps) {
@@ -84,6 +87,7 @@ export function MonthCalendar({
                 isToday={cell.dateKey === todayKey}
                 isSelected={cell.dateKey === selectedDate}
                 onSelect={onSelectDate}
+                onOpen={onOpenDate}
               />
             ) : (
               <span key={cell.dateKey} aria-hidden className="flex h-11 w-10 items-center justify-center text-label-md text-text-muted opacity-30">
@@ -106,9 +110,10 @@ type DayCellProps = {
   isToday: boolean
   isSelected: boolean
   onSelect: (dateKey: string) => void
+  onOpen: (dateKey: string) => void
 }
 
-function DayCell({ day, dateKey, kind, isToday, isSelected, onSelect }: DayCellProps) {
+function DayCell({ day, dateKey, kind, isToday, isSelected, onSelect, onOpen }: DayCellProps) {
   const disabled = kind === 'locked' || kind === 'none'
   const label = `${formatLongDate(dateKey)}${isToday ? ', today' : ''}, ${KIND_LABEL[kind]}`
 
@@ -119,6 +124,7 @@ function DayCell({ day, dateKey, kind, isToday, isSelected, onSelect }: DayCellP
         aria-pressed={isSelected}
         disabled={disabled}
         onClick={() => onSelect(dateKey)}
+        onDoubleClick={() => onOpen(dateKey)}
         className={cn(
           'flex h-11 w-10 cursor-pointer flex-col items-center justify-center gap-0.5 rounded text-body-md text-text-headline transition-all outline-none hover:bg-surface-muted focus-visible:ring-3 focus-visible:ring-primary-container/30',
           kind === 'catch-up' && 'bg-container-blue-subtle text-label-md font-bold text-primary hover:bg-container-blue-soft',
