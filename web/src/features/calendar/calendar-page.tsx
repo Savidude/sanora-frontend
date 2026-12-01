@@ -61,6 +61,11 @@ export function CalendarPage() {
     void navigate({ to: '/story/$date', params: { date: story.date }, search: session ? { session } : {} })
   }
 
+  function restartStory(story: CalendarStory) {
+    // No session in the URL starts the story afresh.
+    void navigate({ to: '/story/$date', params: { date: story.date }, search: {} })
+  }
+
   function reviewStory(story: CalendarStory) {
     // Reopens the finished conversation from its history, read from the beginning.
     const session = story.session_id ?? savedSession(story.date)
@@ -95,6 +100,11 @@ export function CalendarPage() {
           storiesByDate={storiesByDate}
           selectedDate={selectedDate}
           onSelectDate={(date) => setSelection({ month, date })}
+          onOpenDate={(date) => {
+            setSelection({ month, date })
+            const story = storiesByDate.get(date)
+            if (story) openStory(story)
+          }}
           onChangeMonth={(delta) => setMonth((current) => shiftMonth(current, delta))}
           loading={calendar.isPending}
         />
@@ -133,7 +143,7 @@ export function CalendarPage() {
 
         <CatchUpList stories={catchUp} onResume={openStory} onViewAll={viewAllCatchUp} />
       </main>
-      <StoryPreviewSheet story={previewStory} onClose={() => setPreviewStory(undefined)} onPlay={playStory} onReview={reviewStory} />
+      <StoryPreviewSheet story={previewStory} onClose={() => setPreviewStory(undefined)} onPlay={playStory} onReview={reviewStory} onRestart={restartStory} />
     </div>
   )
 }

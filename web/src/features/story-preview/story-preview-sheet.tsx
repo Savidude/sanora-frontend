@@ -14,6 +14,8 @@ import {
   RotateCcw,
   X,
 } from 'lucide-react'
+import * as Dialog from '@radix-ui/react-dialog'
+import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet'
 import { formatFinnishDate, progressPercent } from '@/features/calendar/dates'
@@ -27,13 +29,15 @@ type StoryPreviewSheetProps = {
   onPlay: (story: CalendarStory) => void
   /** Look back over a completed story's conversation. */
   onReview: (story: CalendarStory) => void
+  /** Throw away the progress of a story in progress and start it again. */
+  onRestart: (story: CalendarStory) => void
 }
 
 /**
  * `Daily Story Selection - Story Preview`, with its `(In Progress)` and
  * `(Completed)` variants, picked from the story's progress status.
  */
-export function StoryPreviewSheet({ story, onClose, onPlay, onReview }: StoryPreviewSheetProps) {
+export function StoryPreviewSheet({ story, onClose, onPlay, onReview, onRestart }: StoryPreviewSheetProps) {
   return (
     <Sheet open={story != null} onOpenChange={(open) => !open && onClose()}>
       {story && (
@@ -60,6 +64,7 @@ export function StoryPreviewSheet({ story, onClose, onPlay, onReview }: StoryPre
 
             <div className="flex flex-col gap-space-sm pt-space-xs">
               <PlayButton story={story} onPlay={onPlay} />
+              {story.status === 'active' && <RestartControl story={story} onRestart={onRestart} />}
               {story.status === 'complete' && (story.session_id ?? savedSession(story.date)) && (
                 <Button
                   variant="secondary"
@@ -82,6 +87,46 @@ export function StoryPreviewSheet({ story, onClose, onPlay, onReview }: StoryPre
         </SheetContent>
       )}
     </Sheet>
+  )
+}
+
+function RestartControl({ story, onRestart }: { story: CalendarStory; onRestart: (story: CalendarStory) => void }) {
+  const [confirming, setConfirming] = useState(false)
+
+  return (
+    <Dialog.Root open={confirming} onOpenChange={setConfirming}>
+      <Dialog.Trigger asChild>
+        <Button
+          variant="secondary"
+          size="sm"
+          className="w-full bg-surface-subtle text-text-headline shadow-none hover:bg-container-blue-soft"
+        >
+          <RotateCcw className="size-4.5 text-primary" aria-hidden />
+          Restart Story
+        </Button>
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-text-headline/40 backdrop-blur-[1.5px] motion-safe:data-[state=open]:animate-fade-in" />
+        <Dialog.Content className="fixed top-1/2 left-1/2 z-40 flex w-[calc(100%-3rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 flex-col gap-space-md rounded-md bg-surface-pure p-space-md shadow-layer-3 outline-none">
+          <div className="flex flex-col gap-space-xs">
+            <Dialog.Title className="text-headline-md text-text-headline">Restart this story?</Dialog.Title>
+            <Dialog.Description className="text-body-md text-text-muted">
+              You'll go back to the beginning and your current progress will no longer be shown.
+            </Dialog.Description>
+          </div>
+          <div className="flex gap-space-sm">
+            <Dialog.Close asChild>
+              <Button variant="secondary" size="sm" className="flex-1">
+                Keep Progress
+              </Button>
+            </Dialog.Close>
+            <Button size="sm" className="flex-1" onClick={() => onRestart(story)}>
+              Yes, Restart
+            </Button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   )
 }
 
@@ -179,7 +224,7 @@ function StoryProgress({ story }: { story: CalendarStory }) {
 
 function Banner({ story }: { story: CalendarStory }) {
   return (
-    <div className="relative h-44 w-full shrink-0 overflow-hidden bg-linear-to-br from-accent-electric to-primary">
+    <div data-sheet-drag className="relative h-44 w-full shrink-0 cursor-grab touch-none overflow-hidden active:cursor-grabbing bg-linear-to-br from-accent-electric to-primary">
       {story.coverImageUrl ? (
         <img src={story.coverImageUrl} alt="" className="size-full object-cover" />
       ) : (
