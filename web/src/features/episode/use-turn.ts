@@ -96,8 +96,8 @@ export function useTurn({
       setTurn({ step: 'reviewing', reply })
 
       try {
-        const feedback = await reviewReply(sessionId, reply)
-        update((current) => applyReview(current, reply, feedback))
+        const { feedback, messageId } = await reviewReply(sessionId, reply)
+        update((current) => applyReview(current, reply, feedback, messageId))
       } catch (error) {
         if (isConflict(error)) {
           await reload(sessionId)

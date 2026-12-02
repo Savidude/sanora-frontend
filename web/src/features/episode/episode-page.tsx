@@ -8,9 +8,11 @@ import { formatLongDate } from '@/features/calendar/dates'
 import { useKeyboardInset } from '@/lib/use-keyboard-inset'
 import { cn } from '@/lib/utils'
 import { episodeKey, episodeQuery } from './api'
-import { ResponseBubble } from './feedback-card'
+import { ClarifySheet } from './clarify-sheet'
+import { ResponseBubble, type ClarifyControl } from './feedback-card'
 import { PromptCard } from './prompt-card'
 import type { Episode } from './types'
+import { useClarifications, type Clarification } from './use-clarifications'
 import { useTurn, type TurnStep } from './use-turn'
 
 const route = getRouteApi('/_authenticated/story/$date')
@@ -52,6 +54,12 @@ export function EpisodePage() {
   // Lifts the reply box above the phone's keyboard, which otherwise covers it.
   const keyboardInset = useKeyboardInset()
 
+  // Questions about reviews are kept here, so they carry on while the story does and outlast the popup.
+  const clarifications = useClarifications(data?.sessionId)
+  const [clarifying, setClarifying] = useState<string>()
+  const clarifiedIndex = data?.turns.findIndex((t) => clarifying != null && t.response?.messageId === clarifying) ?? -1
+  const clarifiedResponse = clarifiedIndex >= 0 ? data?.turns[clarifiedIndex].response : undefined
+
   return (
     <div
       className="flex min-h-dvh flex-col bg-surface-subtle"
@@ -90,9 +98,21 @@ export function EpisodePage() {
             turn={turn.turn}
             advanceError={turn.advanceError}
             onRetryAdvance={() => void turn.retryAdvance()}
+            clarifications={clarifications.of}
+            onClarify={setClarifying}
           />
         )}
       </main>
+
+      <ClarifySheet
+        response={clarifiedResponse}
+        number={clarifiedIndex + 1}
+        clarification={clarifications.of(clarifying ?? '')}
+        onDraftChange={(draft) => clarifying && clarifications.setDraft(clarifying, draft)}
+        onAsk={(question) => clarifying && void clarifications.ask(clarifying, question)}
+        onClose={() => setClarifying(undefined)}
+        keyboardInset={keyboardInset}
+      />
 
       {data && !data.complete && (
         <ReplyDock
@@ -166,9 +186,13 @@ type ConversationProps = {
   /** The story couldn't go on after the last reply. */
   advanceError?: string
   onRetryAdvance: () => void
+  /** What's been asked about the review of a message. */
+  clarifications: (messageId: string) => Clarification
+  /** Open the popup for asking about a message's review. */
+  onClarify: (messageId: string) => void
 }
 
-function Conversation({ episode, prologue, turn, advanceError, onRetryAdvance }: ConversationProps) {
+function Conversation({ episode, prologue, turn, advanceError, onRetryAdvance, clarifications, onClarify }: ConversationProps) {
   const pendingReply = turn.step === 'reviewing' ? turn.reply : undefined
   const latestReviewRef = useRef<HTMLDivElement>(null)
   const typingRef = useRef<HTMLDivElement>(null)
@@ -193,6 +217,9 @@ function Conversation({ episode, prologue, turn, advanceError, onRetryAdvance }:
         const isEnding = !turn.response && episode.complete
         // The conversation always runs from the story's beginning, so turn i is story state i + 1.
         const number = i + 1
+        // Only reviews the backend stored a message for can be asked about.
+        const messageId = turn.response?.messageId
+        const clarify = messageId ? clarifyControl(messageId, clarifications(messageId), onClarify) : undefined
         return (
           <Fragment key={i}>
             <div className="flex flex-col gap-5">
@@ -201,7 +228,7 @@ function Conversation({ episode, prologue, turn, advanceError, onRetryAdvance }:
             </div>
             {turn.response && (
               <div ref={i === lastAnswered ? latestReviewRef : undefined} className="scroll-mt-24">
-                <ResponseBubble text={turn.response.text} feedback={turn.response.feedback} />
+                <ResponseBubble text={turn.response.text} feedback={turn.response.feedback} clarify={clarify} />
               </div>
             )}
           </Fragment>
@@ -237,6 +264,10 @@ function Conversation({ episode, prologue, turn, advanceError, onRetryAdvance }:
       {episode.complete && <StoryComplete turns={episode.totalTurns} />}
     </>
   )
+}
+
+function clarifyControl(messageId: string, { thread, pending, unavailable }: Clarification, onOpen: (messageId: string) => void): ClarifyControl {
+  return { onOpen: () => onOpen(messageId), disabled: unavailable === true, count: thread.length, pending: pending != null }
 }
 
 function PrologueCard({ text }: { text: string }) {

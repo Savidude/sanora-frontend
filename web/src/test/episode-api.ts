@@ -24,6 +24,12 @@ export const initializeResponse: DailyTutorResponse = {
 export const translatedMessage =
   'Arthur[[Arthur]] istuutuu[[sits down]](sits down) ja[[and]] näkee[[sees]] tyhjän[[empty]] kupin[[cup]]—mutta[[but]] nyt[[now]] reunassa[[on the rim]](on the rim) on[[there is]] kiinni[[stuck]](stuck) pieni[[small]] lappu[[note]]. Otatko[[do you pick up]](do you pick up) lapun[[the note]] lukeaksesi[[to read]](to read), mitä[[what]] siinä[[it]] lukee[[says]]?'
 
+/** The stored ID of the learner's message in `historyResponse`. */
+export const historyMessageId = 'c0ffee11d00d4e5f8a9b0c1d2e3f4a5b'
+
+/** The ID `continue` gives the learner's message, by default. */
+export const continueMessageId = 'a1b2c3d4e5f60718293a4b5c6d7e8f90'
+
 /** A real `history` response: the opening scene, the learner's reply, and the tutor's review and next scene. */
 export const historyResponse: DailyHistoryResponse = {
   session_id: 'a2a77a4f56c9489cad14bb8e2fa8de10',
@@ -48,7 +54,7 @@ export const historyResponse: DailyHistoryResponse = {
         response_review: null,
       },
     },
-    { role: 'user', created_at: '2026-11-29T15:38:22.564933Z', message: 'Otan viestin ja luen sen' },
+    { role: 'user', created_at: '2026-11-29T15:38:22.564933Z', message_id: historyMessageId, message: 'Otan viestin ja luen sen' },
     {
       role: 'tutor',
       created_at: '2026-11-29T15:39:02.863008Z',
@@ -145,13 +151,15 @@ export function mockStoryApi(
   {
     turn = continueMinorResponse,
     initialize = () => Response.json(initializeResponse),
-    continue: continueChat = () => Response.json({ session_id: turn.session_id, response_review: turn.response_review }),
+    continue: continueChat = () => Response.json({ session_id: turn.session_id, response_review: turn.response_review, message_id: continueMessageId }),
+    clarify = () => Response.json({ session_id: turn.session_id, answer: 'Because **saarta** is partitive.' }),
     advance = () => Response.json(turn),
     history = () => Response.json(historyResponse),
   }: {
     turn?: DailyTutorResponse
     initialize?: Handler
     continue?: Handler
+    clarify?: Handler
     advance?: Handler
     history?: (sessionId: string | null) => Response
   } = {},
@@ -162,6 +170,7 @@ export function mockStoryApi(
     if (url.endsWith('/api/v1/daily/chat/initialize')) return initialize(body)
     if (url.endsWith('/api/v1/daily/chat/continue')) return continueChat(body)
     if (url.endsWith('/api/v1/daily/chat/advance')) return advance(body)
+    if (url.endsWith('/api/v1/daily/chat/clarify')) return clarify(body)
     if (url.includes('/api/v1/daily/chat/history?')) return history(new URL(url).searchParams.get('session_id'))
     const month = /calendar\/(\d{4}-\d{2})$/.exec(url)?.[1]
     if (month) return Response.json(calendarResponse(month, today))
