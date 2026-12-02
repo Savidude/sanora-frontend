@@ -1,4 +1,4 @@
-import { toCalendarStories } from './api'
+import { storyDateFromCreatedAt, toCalendarStories } from './api'
 import type { StorySelection } from './types'
 
 const selection = (overrides: Partial<StorySelection>): StorySelection => ({
@@ -39,11 +39,20 @@ describe('toCalendarStories', () => {
 
   it('keeps the earliest story of a day, as the backend does when one is started', () => {
     const stories = toCalendarStories([
-      selection({ id: 'later', created_at: '2026-11-22T22:00:00Z' }),
+      selection({ id: 'later', created_at: '2026-11-22T12:00:00Z' }),
       selection({ id: 'earlier', created_at: '2026-11-22T08:00:00Z' }),
       selection({ id: 'other-day', created_at: '2026-11-21T08:00:00Z' }),
     ])
     expect(stories.map((story) => story.id)).toEqual(['other-day', 'earlier'])
+  })
+
+  it('files a story by its Helsinki day, not its UTC day', () => {
+    // The midnight run: 00:02 on 2 December in Helsinki (UTC+2) is still 1 December in UTC.
+    expect(toCalendarStories([selection({ created_at: '2026-12-01T22:02:06.360Z' })])[0].date).toBe('2026-12-02')
+    // In summer Helsinki is UTC+3.
+    expect(storyDateFromCreatedAt('2026-06-30T21:02:00Z')).toBe('2026-07-01')
+    // Mid-day timestamps stay on their own day.
+    expect(storyDateFromCreatedAt('2026-12-01T10:00:00Z')).toBe('2026-12-01')
   })
 
   it('copes with a response without grammar concepts', () => {

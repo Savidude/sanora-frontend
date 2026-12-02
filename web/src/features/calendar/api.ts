@@ -18,16 +18,35 @@ function cleanTitle(title: string) {
 }
 
 /**
- * A story belongs to the UTC date of its `created_at`, which is how the backend
- * finds a day's story when the learner starts it. If a day has several stories,
- * the backend plays the earliest one, so that is the one the calendar shows.
+ * `created_at` is a UTC timestamp, but the backend files each story under the
+ * Helsinki calendar day it was created on (the daily story is generated at
+ * midnight Helsinki time, which is the previous day in UTC).
+ */
+const STORY_TIME_ZONE = 'Europe/Helsinki'
+// The `en-CA` locale formats dates as `YYYY-MM-DD`.
+const storyDayFormat = new Intl.DateTimeFormat('en-CA', {
+  timeZone: STORY_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+})
+
+/** The Helsinki calendar day, `YYYY-MM-DD`, that a `created_at` timestamp falls on. */
+export function storyDateFromCreatedAt(createdAt: string): string {
+  return storyDayFormat.format(new Date(createdAt))
+}
+
+/**
+ * A story belongs to the Helsinki day of its `created_at`, which is how the
+ * backend finds a day's story when the learner starts it. If a day has several
+ * stories, the backend plays the earliest one, so that is the one the calendar shows.
  */
 export function toCalendarStories(selections: StorySelection[]): CalendarStory[] {
   const byDate = new Map<string, CalendarStory>()
   const sorted = [...selections].sort((a, b) => a.created_at.localeCompare(b.created_at))
 
   for (const selection of sorted) {
-    const date = selection.created_at.slice(0, 10)
+    const date = storyDateFromCreatedAt(selection.created_at)
     if (byDate.has(date)) continue
     byDate.set(date, {
       ...selection,

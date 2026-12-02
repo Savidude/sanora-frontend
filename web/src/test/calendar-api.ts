@@ -32,7 +32,7 @@ export function calendarResponse(month: string, today: string): StorySelection[]
     const isToday = date === today
     return {
       id: `story-${date}`,
-      created_at: `${date}T21:04:27.314Z`,
+      created_at: `${date}T09:04:27.314Z`,
       title: isToday ? '"The Mystery of the Shadow"' : `"Story for ${date}"`,
       scenario: isToday
         ? 'You arrive at a cozy café in Punavuori, Helsinki on a rainy autumn afternoon.'
