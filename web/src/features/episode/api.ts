@@ -1,7 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
 import { ApiError, apiRequest } from '@/lib/api'
 import { saveSession } from './saved-sessions'
-import type { AdvanceResult, DailyHistoryResponse, DailyReviewResponse, DailyTutorResponse, Episode, Feedback, StoryPrompt, TutorResponse, TutorResponseReview } from './types'
+import type { AdvanceResult, ClarifyRequest, ClarifyResponse, DailyHistoryResponse, DailyReviewResponse, DailyTutorResponse, Episode, Feedback, StoryPrompt, TutorResponse, TutorResponseReview } from './types'
 
 /**
  * Each tutor message is written by a model call, which can take up to a minute.
@@ -121,7 +121,7 @@ export function episodeFromHistory({ session_id, messages }: DailyHistoryRespons
   let episode: Episode | undefined
   for (const entry of messages) {
     if (entry.role === 'user') {
-      if (episode && !episode.complete) episode = applyReview(episode, entry.message)
+      if (episode && !episode.complete) episode = applyReview(episode, entry.message, undefined, entry.message_id)
       continue
     }
     const result = toAdvanceResult(entry.tutor_response, session_id)
@@ -165,13 +165,34 @@ export const isConflict = (error: unknown) => error instanceof ApiError && error
  * `POST /api/v1/daily/chat/continue`: step 1 of a turn, the review of the
  * learner's reply. Never retried: a repeat would have the reply reviewed twice.
  */
-export async function reviewReply(sessionId: string, reply: string): Promise<Feedback> {
+export async function reviewReply(sessionId: string, reply: string): Promise<{ feedback: Feedback; messageId: string | null }> {
   const response = await apiRequest<DailyReviewResponse>('api/v1/daily/chat/continue', {
     method: 'POST',
     body: { session_id: sessionId, message: reply },
     timeoutMs: TUTOR_TIMEOUT_MS,
   })
-  return toFeedback(response.response_review)
+  return { feedback: toFeedback(response.response_review), messageId: response.message_id ?? null }
+}
+
+/** The longest question `clarify` accepts. */
+export const MAX_QUESTION_LENGTH = 2000
+
+/** The question as it is sent, or `undefined` if it's empty or too long for `clarify`. */
+export function validQuestion(question: string) {
+  const trimmed = question.trim()
+  return trimmed && trimmed.length <= MAX_QUESTION_LENGTH ? trimmed : undefined
+}
+
+/**
+ * `POST /api/v1/daily/chat/clarify`: an answer to a question about the review of
+ * one of the learner's messages. Each call stands alone (the backend remembers no
+ * earlier question) and the model can take 10–40 seconds, so wait as long as for
+ * the story itself.
+ */
+export async function clarifyReview(sessionId: string, messageId: string, question: string): Promise<string> {
+  const body: ClarifyRequest = { session_id: sessionId, message_id: messageId, question }
+  const response = await apiRequest<ClarifyResponse>('api/v1/daily/chat/clarify', { method: 'POST', body, timeoutMs: TUTOR_TIMEOUT_MS })
+  return response.answer
 }
 
 function toAdvanceResult(response: TutorResponse, sessionId: string): AdvanceResult {
@@ -202,10 +223,10 @@ export function awaitingStory(episode: Episode) {
 }
 
 /** The episode with `reply` answering the open turn, and its review once known. */
-export function applyReview(episode: Episode, reply: string, feedback?: Feedback): Episode {
+export function applyReview(episode: Episode, reply: string, feedback?: Feedback, messageId?: string | null): Episode {
   const turns = episode.turns.slice()
   const open = turns.length - 1
-  turns[open] = { ...turns[open], response: { text: reply, feedback } }
+  turns[open] = { ...turns[open], response: { text: reply, feedback, messageId } }
   return { ...episode, turns }
 }
 

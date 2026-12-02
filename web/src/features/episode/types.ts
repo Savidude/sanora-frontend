@@ -36,6 +36,22 @@ export type DailyTutorResponse = {
 export type DailyReviewResponse = {
   session_id: string
   response_review: TutorResponseReview
+  /** The learner's stored message, the handle for `clarify`. `null` if the backend couldn't store it. */
+  message_id?: string | null
+}
+
+/** Body of `POST /api/v1/daily/chat/clarify`: a question about the review of one message. */
+export type ClarifyRequest = {
+  session_id: string
+  message_id: string
+  /** 1–2000 characters. */
+  question: string
+}
+
+export type ClarifyResponse = {
+  session_id: string
+  /** Plain text in English with Finnish examples, possibly with line breaks and light markdown. */
+  answer: string
 }
 
 /** A tutor response as stored in the session's history (no `session_id` of its own). */
@@ -43,7 +59,8 @@ export type TutorResponse = Omit<DailyTutorResponse, 'session_id'>
 
 /** One entry of a session's history: something the learner sent, or the tutor's answer. */
 export type HistoryMessage =
-  | { role: 'user'; created_at: string; message: string }
+  // `message_id` is missing or null on sessions from before clarifying existed.
+  | { role: 'user'; created_at: string; message_id?: string | null; message: string }
   | { role: 'tutor'; created_at: string; tutor_response: TutorResponse }
 
 /** Response of `GET /api/v1/daily/chat/history?session_id=…`: the session's messages, oldest first. */
@@ -102,6 +119,8 @@ export type Turn = {
   /** Missing until the learner has answered this prompt. */
   response?: {
     text: string
+    /** Handle for asking about this reply's review. Missing if the backend didn't give one, so it can't be clarified. */
+    messageId?: string | null
     /** Missing if the tutor didn't review this reply. */
     feedback?: Feedback
   }

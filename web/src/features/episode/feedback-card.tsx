@@ -1,50 +1,22 @@
-import { BookOpenText, ChevronDown, CircleAlert, CircleCheck, Info, Languages, type LucideIcon } from 'lucide-react'
+import { BookOpenText, ChevronDown, CircleCheck, Languages, MessageCircleQuestionMark } from 'lucide-react'
 import { useId, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { TONES } from './feedback-tones'
 import type { Feedback } from './types'
 
-type Tone = {
-  status: string
-  statusClass: string
-  badge: string
-  card: string
-  header: string
-  text: string
-  icon: LucideIcon
-}
-
-const TONES: Record<Feedback['result'], Tone> = {
-  correct: {
-    status: 'Accepted',
-    statusClass: 'text-success-base',
-    badge: '100% correct',
-    card: 'border-success-base/25 bg-success-container',
-    header: '',
-    text: 'text-success-base',
-    icon: CircleCheck,
-  },
-  minor: {
-    status: 'Small fix',
-    statusClass: 'text-pending-text',
-    badge: 'Minor',
-    card: 'border-pending-border bg-surface-pure',
-    header: 'border-b border-pending-border/60 bg-pending-container',
-    text: 'text-pending-text',
-    icon: Info,
-  },
-  incorrect: {
-    status: 'Needs correction',
-    statusClass: 'text-error-base',
-    badge: 'Correction',
-    card: 'border-error-base/25 bg-surface-pure',
-    header: 'border-b border-error-base/10 bg-error-container/50',
-    text: 'text-error-base',
-    icon: CircleAlert,
-  },
+/** The ask-about-this icon on a review: opens the clarification popup for that message. */
+export type ClarifyControl = {
+  onOpen: () => void
+  /** The backend can't explain this review (it has none stored). */
+  disabled: boolean
+  /** Questions answered so far. */
+  count: number
+  /** A question is being answered. */
+  pending: boolean
 }
 
 /** The learner's side of a finished turn: what they said and the tutor's verdict. */
-export function ResponseBubble({ text, feedback }: { text: string; feedback?: Feedback }) {
+export function ResponseBubble({ text, feedback, clarify }: { text: string; feedback?: Feedback; clarify?: ClarifyControl }) {
   const tone = feedback && TONES[feedback.result]
   const StatusIcon = tone?.icon
 
@@ -76,12 +48,12 @@ export function ResponseBubble({ text, feedback }: { text: string; feedback?: Fe
           {feedback.translation}
         </p>
       )}
-      {feedback && <FeedbackCard feedback={feedback} />}
+      {feedback && <FeedbackCard feedback={feedback} clarify={clarify} />}
     </div>
   )
 }
 
-export function FeedbackCard({ feedback }: { feedback: Feedback }) {
+export function FeedbackCard({ feedback, clarify }: { feedback: Feedback; clarify?: ClarifyControl }) {
   const [open, setOpen] = useState(true)
   const detailId = useId()
   const tone = TONES[feedback.result]
@@ -91,29 +63,31 @@ export function FeedbackCard({ feedback }: { feedback: Feedback }) {
 
   return (
     <section aria-label="Feedback" className={cn('mt-1 w-full overflow-hidden rounded-lg border shadow-layer-1', tone.card)}>
-      <button
-        type="button"
-        aria-expanded={hasDetail ? open : undefined}
-        aria-controls={hasDetail ? detailId : undefined}
-        disabled={!hasDetail}
-        onClick={() => setOpen((isOpen) => !isOpen)}
-        className={cn(
-          'flex w-full cursor-pointer items-center justify-between gap-space-sm px-3.5 py-2.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-primary-container/30 focus-visible:ring-inset disabled:cursor-default',
-          open && tone.header,
-        )}
-      >
-        <span className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-          <Icon className={cn('size-5 shrink-0', tone.text)} aria-hidden />
-          <span className={cn('text-body-md font-extrabold', tone.text)}>{feedback.headline}</span>
-          <span className={cn('rounded-full border border-current/20 bg-surface-pure/80 px-1.5 py-0.5 text-label-sm', tone.text)}>{tone.badge}</span>
-        </span>
-        {hasDetail && (
-          <>
-            <ChevronDown className={cn('size-4.5 shrink-0 transition-transform', tone.text, open && 'rotate-180')} aria-hidden />
-            <span className="sr-only">{open ? 'Hide details' : 'Show details'}</span>
-          </>
-        )}
-      </button>
+      <div className={cn('relative', open && tone.header)}>
+        <button
+          type="button"
+          aria-expanded={hasDetail ? open : undefined}
+          aria-controls={hasDetail ? detailId : undefined}
+          disabled={!hasDetail}
+          onClick={() => setOpen((isOpen) => !isOpen)}
+          className={cn(
+            'flex w-full cursor-pointer items-center justify-between gap-space-sm px-3.5 py-2.5 text-left outline-none focus-visible:ring-3 focus-visible:ring-primary-container/30 focus-visible:ring-inset disabled:cursor-default',
+          )}
+        >
+          <span className={cn('flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1', clarify && 'mr-9')}>
+            <Icon className={cn('size-5 shrink-0', tone.text)} aria-hidden />
+            <span className={cn('text-body-md font-extrabold', tone.text)}>{feedback.headline}</span>
+            <span className={cn('rounded-full border border-current/20 bg-surface-pure/80 px-1.5 py-0.5 text-label-sm', tone.text)}>{tone.badge}</span>
+          </span>
+          {hasDetail && (
+            <>
+              <ChevronDown className={cn('size-4.5 shrink-0 transition-transform', tone.text, open && 'rotate-180')} aria-hidden />
+              <span className="sr-only">{open ? 'Hide details' : 'Show details'}</span>
+            </>
+          )}
+        </button>
+        {clarify && <AskButton clarify={clarify} hasChevron={hasDetail} />}
+      </div>
 
       {hasDetail && (
         <div id={detailId} hidden={!open} className="flex flex-col gap-3.5 p-3.5 pt-2.5">
@@ -171,6 +145,38 @@ export function FeedbackCard({ feedback }: { feedback: Feedback }) {
         </div>
       )}
     </section>
+  )
+}
+
+/** A quiet icon beside the verdict that opens the clarification popup for this review. */
+function AskButton({ clarify: { onOpen, disabled, count, pending }, hasChevron }: { clarify: ClarifyControl; hasChevron: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      disabled={disabled}
+      title={disabled ? "This feedback can't be explained" : 'Ask about this feedback'}
+      className={cn(
+        'absolute top-1/2 flex size-8 -translate-y-1/2 shrink-0 cursor-pointer items-center justify-center rounded-full text-text-muted transition-colors outline-none hover:bg-surface-pure/70 hover:text-primary focus-visible:ring-3 focus-visible:ring-primary-container/30 active:scale-95 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-text-muted',
+        // Sits just left of the collapse chevron.
+        hasChevron ? 'right-9' : 'right-2',
+      )}
+    >
+      <MessageCircleQuestionMark className="size-4.5" aria-hidden />
+      <span className="sr-only">Ask about this feedback</span>
+      {pending ? (
+        <>
+          <span className="absolute top-1 right-1 size-2 rounded-full bg-primary ring-2 ring-surface-pure motion-safe:animate-pulse" aria-hidden />
+          <span className="sr-only">(answer on its way)</span>
+        </>
+      ) : (
+        count > 0 && (
+          <span className="absolute -top-0.5 -right-0.5 min-w-4 rounded-full bg-primary px-1 text-center text-[10px] leading-4 font-semibold text-on-primary ring-2 ring-surface-pure">
+            {count} <span className="sr-only">answered</span>
+          </span>
+        )
+      )}
+    </button>
   )
 }
 
