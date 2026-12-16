@@ -1,7 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
 import { ApiError, apiRequest } from '@/lib/api'
 import { saveSession } from './saved-sessions'
-import type { AdvanceResult, ClarifyRequest, ClarifyResponse, DailyHistoryResponse, DailyReviewResponse, DailyTutorResponse, Episode, Feedback, StoryPrompt, TutorResponse, TutorResponseReview } from './types'
+import type { AdvanceResult, ClarifyRequest, ClarifyResponse, DailyHistoryResponse, DailyReviewResponse, DailyTutorResponse, Episode, Feedback, NarrationResponse, StoryPrompt, TutorResponse, TutorResponseReview } from './types'
 
 /**
  * Each tutor message is written by a model call, which can take up to a minute.
@@ -12,11 +12,12 @@ const TUTOR_TIMEOUT_MS = 120_000
 /** Quotes sometimes arrive escaped twice (`\\"Lähde nyt.\\"`), leaving a stray backslash. */
 const unescapeQuotes = (text: string) => text.replace(/\\(["'])/g, '$1')
 
-function toPrompt(response: TutorResponse): StoryPrompt {
+function toPrompt(response: TutorResponse, messageId?: string | null): StoryPrompt {
   return {
     finnish: unescapeQuotes(response.message),
     english: response.message_en == null ? undefined : unescapeQuotes(response.message_en),
     hints: response.hints ?? [],
+    messageId: messageId ?? undefined,
   }
 }
 
@@ -84,7 +85,7 @@ export async function initializeEpisode(date: string, signal?: AbortSignal): Pro
     timeoutMs: TUTOR_TIMEOUT_MS,
   })
   saveSession(date, response.session_id)
-  return { ...toProgress(response, response.session_id), turns: [{ prompt: toPrompt(response) }] }
+  return { ...toProgress(response, response.session_id), turns: [{ prompt: toPrompt(response, response.message_id) }] }
 }
 
 /** `GET /api/v1/daily/chat/history`: everything said so far in a session. */
@@ -124,7 +125,7 @@ export function episodeFromHistory({ session_id, messages }: DailyHistoryRespons
       if (episode && !episode.complete) episode = applyReview(episode, entry.message, undefined, entry.message_id)
       continue
     }
-    const result = toAdvanceResult(entry.tutor_response, session_id)
+    const result = toAdvanceResult(entry.tutor_response, session_id, entry.message_id)
     if (!episode) {
       const { feedback: _review, next, ...progress } = result
       episode = { ...progress, turns: [{ prompt: next }] }
@@ -195,11 +196,11 @@ export async function clarifyReview(sessionId: string, messageId: string, questi
   return response.answer
 }
 
-function toAdvanceResult(response: TutorResponse, sessionId: string): AdvanceResult {
+function toAdvanceResult(response: TutorResponse, sessionId: string, messageId?: string | null): AdvanceResult {
   return {
     ...toProgress(response, sessionId),
     feedback: response.response_review ? toFeedback(response.response_review) : undefined,
-    next: toPrompt(response),
+    next: toPrompt(response, messageId),
   }
 }
 
@@ -214,7 +215,7 @@ export async function advanceEpisode(sessionId: string, signal?: AbortSignal): P
     signal,
     timeoutMs: TUTOR_TIMEOUT_MS,
   })
-  return toAdvanceResult(response, response.session_id)
+  return toAdvanceResult(response, response.session_id, response.message_id)
 }
 
 /** The learner has answered the open turn and the story hasn't gone on yet. */
@@ -241,4 +242,14 @@ export function applyAdvance(episode: Episode, { feedback, next, ...progress }: 
   if (response && !response.feedback && feedback) turns[last] = { ...turns[last], response: { ...response, feedback } }
   if (next.finnish.trim()) turns.push({ prompt: next })
   return { ...episode, ...progress, turns }
+}
+
+/**
+ * `GET /api/v1/daily/chat/audio`: the narration of one tutor message. The backend
+ * starts making it as soon as the message is written, so it is usually `ready`;
+ * while it is `pending`, ask again shortly.
+ */
+export function fetchNarration(sessionId: string, messageId: string, signal?: AbortSignal) {
+  const query = new URLSearchParams({ session_id: sessionId, message_id: messageId })
+  return apiRequest<NarrationResponse>(`api/v1/daily/chat/audio?${query}`, { signal })
 }

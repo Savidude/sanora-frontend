@@ -30,6 +30,8 @@ export type DailyTutorResponse = {
   story_complete: boolean
   response_review?: TutorResponseReview | null
   session_id: string
+  /** The stored tutor message, the handle for its narration (`audio`). `null` or missing if the backend couldn't store it. */
+  message_id?: string | null
 }
 
 /** Response of `POST /api/v1/daily/chat/continue`: only the review of the learner's reply. */
@@ -54,14 +56,30 @@ export type ClarifyResponse = {
   answer: string
 }
 
-/** A tutor response as stored in the session's history (no `session_id` of its own). */
-export type TutorResponse = Omit<DailyTutorResponse, 'session_id'>
+/**
+ * Response of `GET /api/v1/daily/chat/audio?session_id=…&message_id=…`: the narration of one
+ * tutor message. It is made in the background after the message arrives, so it can still be
+ * `pending` (ask again shortly). `unavailable` means it couldn't be made.
+ */
+export type NarrationResponse = {
+  session_id: string
+  message_id: string
+  status: 'ready' | 'pending' | 'unavailable'
+  /** A temporary link to the MP3, when `ready`. */
+  audio_url?: string | null
+  /** When `audio_url` stops working. */
+  expires_at?: string | null
+}
+
+/** A tutor response as stored in the session's history (no `session_id` or `message_id` of its own). */
+export type TutorResponse = Omit<DailyTutorResponse, 'session_id' | 'message_id'>
 
 /** One entry of a session's history: something the learner sent, or the tutor's answer. */
 export type HistoryMessage =
   // `message_id` is missing or null on sessions from before clarifying existed.
   | { role: 'user'; created_at: string; message_id?: string | null; message: string }
-  | { role: 'tutor'; created_at: string; tutor_response: TutorResponse }
+  // `message_id` is missing or null on sessions from before narration existed.
+  | { role: 'tutor'; created_at: string; message_id?: string | null; tutor_response: TutorResponse }
 
 /** Response of `GET /api/v1/daily/chat/history?session_id=…`: the session's messages, oldest first. */
 export type DailyHistoryResponse = {
@@ -85,6 +103,8 @@ export type StoryPrompt = {
   /** A fluent English translation of the whole prompt. */
   english?: string
   hints: Hint[]
+  /** Handle for the scene's narration. Missing if the backend didn't give one, so it can't be listened to. */
+  messageId?: string
 }
 
 export type Correction = {

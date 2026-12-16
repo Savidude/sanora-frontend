@@ -1,8 +1,15 @@
-import { ChevronDown, CircleHelp, Languages, Lightbulb } from 'lucide-react'
+import { ChevronDown, CircleAlert, CircleHelp, Languages, Lightbulb, LoaderCircle, Pause, Volume2 } from 'lucide-react'
 import { useId, useMemo, useState } from 'react'
 import { cn } from '@/lib/utils'
 import { parseGlosses, parsePrompt, type TextSegment } from './prompt-text'
 import type { StoryPrompt } from './types'
+import type { Narration, NarrationSpeed } from './use-narration'
+
+/** The scene's listen button: its state, and what tapping it does. */
+export type NarrationControl = Narration & {
+  onToggle: () => void
+  onSpeedChange: (speed: NarrationSpeed) => void
+}
 
 type PromptCardProps = {
   prompt: StoryPrompt
@@ -11,10 +18,12 @@ type PromptCardProps = {
   active: boolean
   /** The story's closing message: no question to answer and no hints. */
   ending?: boolean
+  /** Listening to the scene. Missing when it has no narration (older sessions). */
+  narration?: NarrationControl
 }
 
 /** The tutor's side of a turn: the scene in Finnish with glosses, its question, the translation and hints. */
-export function PromptCard({ prompt, number, active, ending = false }: PromptCardProps) {
+export function PromptCard({ prompt, number, active, ending = false, narration }: PromptCardProps) {
   const { narrative, question } = useMemo(
     () => (ending ? { narrative: parseGlosses(prompt.finnish), question: null } : parsePrompt(prompt.finnish)),
     [prompt.finnish, ending],
@@ -36,6 +45,9 @@ export function PromptCard({ prompt, number, active, ending = false }: PromptCar
             <span className={cn('size-2 shrink-0 rounded-full bg-primary', active && 'motion-safe:animate-pulse')} aria-hidden />
             <span className="truncate">{ending ? 'Story ending' : 'Scene narrative'}</span>
           </h3>
+          <div className="flex shrink-0 items-center gap-1.5">
+          {narration && narration.phase !== 'idle' && <SpeedToggle speed={narration.speed} onChange={narration.onSpeedChange} />}
+          {narration && <ListenButton narration={narration} ending={ending} />}
           {prompt.english && (
           <button
             type="button"
@@ -54,7 +66,15 @@ export function PromptCard({ prompt, number, active, ending = false }: PromptCar
             EN
           </button>
           )}
+          </div>
         </header>
+
+        {narration?.error && (
+          <p role="status" className="-mt-1 mb-2 flex items-center gap-1.5 text-label-sm font-normal text-text-muted">
+            <CircleAlert className="size-3.5 shrink-0 text-error-base" aria-hidden />
+            {narration.error}
+          </p>
+        )}
 
         <p lang="fi" className="text-body-lg leading-[2.4] text-text-headline">
           <Segments segments={narrative} />
@@ -93,6 +113,55 @@ export function PromptCard({ prompt, number, active, ending = false }: PromptCar
 
       {!ending && prompt.hints.length > 0 && <Hints hints={prompt.hints} />}
     </div>
+  )
+}
+
+/** DESIGN.md's "Audio Replay Trigger": a round micro-button with a cobalt icon. */
+function ListenButton({ narration, ending }: { narration: NarrationControl; ending: boolean }) {
+  const { phase } = narration
+  const label =
+    phase === 'loading' ? 'Loading narration' : phase === 'playing' ? 'Pause narration' : ending ? 'Listen to the ending' : 'Listen to scene'
+  const Icon = phase === 'loading' ? LoaderCircle : phase === 'playing' ? Pause : Volume2
+
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      aria-busy={phase === 'loading'}
+      onClick={narration.onToggle}
+      className={cn(
+        'flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border transition-all outline-none hover:scale-105 focus-visible:ring-3 focus-visible:ring-primary-container/30 active:scale-95',
+        phase === 'playing'
+          ? 'border-tertiary bg-tertiary-container text-on-tertiary'
+          : phase === 'paused'
+            ? 'border-primary bg-primary text-on-primary'
+            : 'border-container-blue-soft bg-container-blue-subtle text-primary hover:border-primary',
+      )}
+    >
+      <Icon className={cn('size-4', phase === 'loading' && 'animate-spin')} aria-hidden />
+    </button>
+  )
+}
+
+/** Switches the narration between normal speed and slower, for following along. */
+function SpeedToggle({ speed, onChange }: { speed: NarrationSpeed; onChange: (speed: NarrationSpeed) => void }) {
+  const slow = speed === 0.75
+  return (
+    <button
+      type="button"
+      aria-pressed={slow}
+      aria-label="Slower narration"
+      onClick={() => onChange(slow ? 1 : 0.75)}
+      className={cn(
+        'inline-flex shrink-0 cursor-pointer items-center rounded-full border px-2.5 py-1 text-label-sm tabular-nums transition-colors outline-none focus-visible:ring-3 focus-visible:ring-primary-container/30 active:scale-95',
+        slow
+          ? 'border-primary bg-primary text-on-primary'
+          : 'border-border-subtle bg-surface-subtle text-text-body hover:border-container-blue-soft hover:bg-container-blue-subtle hover:text-primary',
+      )}
+    >
+      {slow ? '0.75×' : '1×'}
+    </button>
   )
 }
 
