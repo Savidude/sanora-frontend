@@ -8,3 +8,7 @@ globalThis.ResizeObserver ??= class {
 }
 
 vi.stubEnv('VITE_API_BASE_URL', 'https://api.example.test/prod/')
+
+// jsdom has no media playback. Tests spy on these to see what was played.
+Object.defineProperty(HTMLMediaElement.prototype, 'play', { configurable: true, writable: true, value: () => Promise.resolve() })
+Object.defineProperty(HTMLMediaElement.prototype, 'pause', { configurable: true, writable: true, value: () => {} })

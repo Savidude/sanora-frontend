@@ -10,9 +10,10 @@ import { cn } from '@/lib/utils'
 import { episodeKey, episodeQuery } from './api'
 import { ClarifySheet } from './clarify-sheet'
 import { ResponseBubble, type ClarifyControl } from './feedback-card'
-import { PromptCard } from './prompt-card'
+import { PromptCard, type NarrationControl } from './prompt-card'
 import type { Episode } from './types'
 import { useClarifications, type Clarification } from './use-clarifications'
+import { useNarration } from './use-narration'
 import { useTurn, type TurnStep } from './use-turn'
 
 const route = getRouteApi('/_authenticated/story/$date')
@@ -60,6 +61,14 @@ export function EpisodePage() {
   const clarifiedIndex = data?.turns.findIndex((t) => clarifying != null && t.response?.messageId === clarifying) ?? -1
   const clarifiedResponse = clarifiedIndex >= 0 ? data?.turns[clarifiedIndex].response : undefined
 
+  // Listening to scenes: one plays at a time, and a new turn stops it.
+  const narration = useNarration(data?.sessionId, data?.turns.length ?? 0)
+  const narrationOf = (messageId: string): NarrationControl => ({
+    ...narration.of(messageId),
+    onToggle: () => narration.toggle(messageId),
+    onSpeedChange: narration.setSpeed,
+  })
+
   return (
     <div
       className="flex min-h-dvh flex-col bg-surface-subtle"
@@ -100,6 +109,7 @@ export function EpisodePage() {
             onRetryAdvance={() => void turn.retryAdvance()}
             clarifications={clarifications.of}
             onClarify={setClarifying}
+            narration={narrationOf}
           />
         )}
       </main>
@@ -190,9 +200,11 @@ type ConversationProps = {
   clarifications: (messageId: string) => Clarification
   /** Open the popup for asking about a message's review. */
   onClarify: (messageId: string) => void
+  /** The listen button of a tutor message's scene. */
+  narration: (messageId: string) => NarrationControl
 }
 
-function Conversation({ episode, prologue, turn, advanceError, onRetryAdvance, clarifications, onClarify }: ConversationProps) {
+function Conversation({ episode, prologue, turn, advanceError, onRetryAdvance, clarifications, onClarify, narration }: ConversationProps) {
   const pendingReply = turn.step === 'reviewing' ? turn.reply : undefined
   const latestReviewRef = useRef<HTMLDivElement>(null)
   const typingRef = useRef<HTMLDivElement>(null)
@@ -224,7 +236,13 @@ function Conversation({ episode, prologue, turn, advanceError, onRetryAdvance, c
           <Fragment key={i}>
             <div className="flex flex-col gap-5">
               <TurnDivider label={isEnding ? 'The end' : `Turn ${number} • Read & respond`} />
-              <PromptCard prompt={turn.prompt} number={number} active={isOpen} ending={isEnding} />
+              <PromptCard
+                prompt={turn.prompt}
+                number={number}
+                active={isOpen}
+                ending={isEnding}
+                narration={turn.prompt.messageId ? narration(turn.prompt.messageId) : undefined}
+              />
             </div>
             {turn.response && (
               <div ref={i === lastAnswered ? latestReviewRef : undefined} className="scroll-mt-24">

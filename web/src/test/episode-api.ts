@@ -1,4 +1,4 @@
-import type { DailyHistoryResponse, DailyTutorResponse } from '@/features/episode/types'
+import type { DailyHistoryResponse, DailyTutorResponse, NarrationResponse } from '@/features/episode/types'
 import { calendarResponse } from './calendar-api'
 
 /** A real `initialize` response, from the backend. */
@@ -141,6 +141,20 @@ export const continueIncorrectResponse: DailyTutorResponse = {
 
 type Handler = (body: unknown) => Response | Promise<Response>
 
+/** The link `audio` gives a ready message's narration, by default. */
+export const narrationUrl = (messageId: string) => `https://audio.example.test/${messageId}.mp3`
+
+/** An `audio` answer for `messageId` in the given state. */
+export function narrationResponse(messageId: string, status: NarrationResponse['status'] = 'ready'): NarrationResponse {
+  return {
+    session_id: initializeResponse.session_id,
+    message_id: messageId,
+    status,
+    audio_url: status === 'ready' ? narrationUrl(messageId) : null,
+    expires_at: status === 'ready' ? '2099-01-01T00:00:00Z' : null,
+  }
+}
+
 /**
  * Answers the calendar with `calendarResponse`, and the story endpoints with
  * the given handlers. By default a turn is `turn` (the minor-mistake sample):
@@ -155,6 +169,7 @@ export function mockStoryApi(
     clarify = () => Response.json({ session_id: turn.session_id, answer: 'Because **saarta** is partitive.' }),
     advance = () => Response.json(turn),
     history = () => Response.json(historyResponse),
+    audio = (query) => Response.json(narrationResponse(query.get('message_id') ?? '')),
   }: {
     turn?: DailyTutorResponse
     initialize?: Handler
@@ -162,6 +177,7 @@ export function mockStoryApi(
     clarify?: Handler
     advance?: Handler
     history?: (sessionId: string | null) => Response
+    audio?: (query: URLSearchParams) => Response | Promise<Response>
   } = {},
 ) {
   return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
@@ -172,6 +188,7 @@ export function mockStoryApi(
     if (url.endsWith('/api/v1/daily/chat/advance')) return advance(body)
     if (url.endsWith('/api/v1/daily/chat/clarify')) return clarify(body)
     if (url.includes('/api/v1/daily/chat/history?')) return history(new URL(url).searchParams.get('session_id'))
+    if (url.includes('/api/v1/daily/chat/audio?')) return audio(new URL(url).searchParams)
     const month = /calendar\/(\d{4}-\d{2})$/.exec(url)?.[1]
     if (month) return Response.json(calendarResponse(month, today))
     return new Response('Not found', { status: 404 })
