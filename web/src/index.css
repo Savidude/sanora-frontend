@@ -69,6 +69,7 @@
   --color-border-strong: #cbd5e1;
   --color-success-base: #059669;
   --color-success-container: #ecfdf5;
+  --color-success-text: #065f46;
   --color-error-base: #e11d48;
   /* In-progress (amber) status, from the Story Preview (In Progress) screen */
   --color-pending-container: #fffbeb;
@@ -145,10 +146,18 @@
   /* Motion */
   --animate-fade-in: fade-in 200ms ease-out;
   --animate-sheet-in: sheet-in 300ms cubic-bezier(0.16, 1, 0.3, 1);
+  /* Its duration is set where it's used (the read-aloud message runs down as it goes). */
+  --animate-drain: drain 4s linear forwards;
 
   @keyframes fade-in {
     from {
       opacity: 0;
+    }
+  }
+
+  @keyframes drain {
+    to {
+      transform: scaleX(0);
     }
   }
 

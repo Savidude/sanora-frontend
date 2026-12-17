@@ -1,7 +1,9 @@
-import { ChevronDown, CircleAlert, CircleHelp, Languages, Lightbulb, LoaderCircle, Pause, Volume2 } from 'lucide-react'
-import { useId, useMemo, useState } from 'react'
+import { ChevronDown, CircleAlert, CircleHelp, Languages, Lightbulb, LoaderCircle, Mic, MicOff, Pause, Volume2 } from 'lucide-react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { parseGlosses, parsePrompt, type TextSegment } from './prompt-text'
+import type { ReadAloudView } from './read-aloud/use-read-aloud'
+import { countWords, splitWords, wordsOf } from './read-aloud/words'
 import type { StoryPrompt } from './types'
 import type { Narration, NarrationSpeed } from './use-narration'
 
@@ -9,6 +11,15 @@ import type { Narration, NarrationSpeed } from './use-narration'
 export type NarrationControl = Narration & {
   onToggle: () => void
   onSpeedChange: (speed: NarrationSpeed) => void
+}
+
+/** The scene's read-aloud button: how the reading stands, and what tapping it does. */
+export type ReadAloudControl = {
+  view: ReadAloudView
+  /** Start reading the scene (or stop, if it is being read), given the words to be read. */
+  onToggle: (words: string[]) => void
+  /** Present until the learner has been shown what the button is for. */
+  tip?: { onDismiss: () => void }
 }
 
 type PromptCardProps = {
@@ -20,16 +31,24 @@ type PromptCardProps = {
   ending?: boolean
   /** Listening to the scene. Missing when it has no narration (older sessions). */
   narration?: NarrationControl
+  /** Reading the scene aloud. Missing where the browser can't recognise speech. */
+  readAloud?: ReadAloudControl
 }
 
 /** The tutor's side of a turn: the scene in Finnish with glosses, its question, the translation and hints. */
-export function PromptCard({ prompt, number, active, ending = false, narration }: PromptCardProps) {
+export function PromptCard({ prompt, number, active, ending = false, narration, readAloud }: PromptCardProps) {
   const { narrative, question } = useMemo(
     () => (ending ? { narrative: parseGlosses(prompt.finnish), question: null } : parsePrompt(prompt.finnish)),
     [prompt.finnish, ending],
   )
   const [showTranslation, setShowTranslation] = useState(false)
   const translationId = useId()
+
+  // What the learner reads aloud: the whole scene, question included.
+  const narrativeWords = useMemo(() => wordsOf(narrative), [narrative])
+  const words = useMemo(() => [...narrativeWords, ...(question ? wordsOf(question) : [])], [narrativeWords, question])
+  const reading = readAloud && readingOf(readAloud.view)
+  const isReading = readAloud?.view.phase === 'listening'
 
   return (
     <div className="mr-auto flex w-full max-w-[92%] flex-col gap-space-sm">
@@ -42,12 +61,13 @@ export function PromptCard({ prompt, number, active, ending = false, narration }
       >
         <header className="mb-2.5 flex items-center justify-between gap-space-sm border-b border-surface-muted pb-2">
           <h3 className="flex min-w-0 items-center gap-1.5 text-label-sm tracking-wider text-text-headline uppercase">
-            <span className={cn('size-2 shrink-0 rounded-full bg-primary', active && 'motion-safe:animate-pulse')} aria-hidden />
-            <span className="truncate">{ending ? 'Story ending' : 'Scene narrative'}</span>
+            <span className={cn('size-2 shrink-0 rounded-full bg-primary', (active || isReading) && 'motion-safe:animate-pulse')} aria-hidden />
+            <span className={cn('truncate', isReading && 'text-primary')}>{isReading ? 'Reading aloud' : ending ? 'Story ending' : 'Scene narrative'}</span>
           </h3>
           <div className="flex shrink-0 items-center gap-1.5">
           {narration && narration.phase !== 'idle' && <SpeedToggle speed={narration.speed} onChange={narration.onSpeedChange} />}
-          {narration && <ListenButton narration={narration} ending={ending} />}
+          {narration && <ListenButton narration={narration} ending={ending} disabled={isReading} />}
+          {readAloud && <ReadAloudButton control={readAloud} onToggle={() => readAloud.onToggle(words)} />}
           {prompt.english && (
           <button
             type="button"
@@ -76,8 +96,15 @@ export function PromptCard({ prompt, number, active, ending = false, narration }
           </p>
         )}
 
+        {readAloud?.view.notice && (
+          <p role="status" className="-mt-1 mb-2 flex items-center gap-1.5 text-label-sm font-normal text-text-muted">
+            <CircleAlert className="size-3.5 shrink-0 text-error-base" aria-hidden />
+            {readAloud.view.notice}
+          </p>
+        )}
+
         <p lang="fi" className="text-body-lg leading-[2.4] text-text-headline">
-          <Segments segments={narrative} />
+          <Segments segments={narrative} reading={reading} />
         </p>
 
         {question && (
@@ -87,7 +114,7 @@ export function PromptCard({ prompt, number, active, ending = false, narration }
                 Kysymys
               </span>
               <span>
-                <Segments segments={question} />
+                <Segments segments={question} reading={reading} start={narrativeWords.length} />
               </span>
             </p>
             <CircleHelp className="size-4.5 shrink-0 text-primary" aria-hidden />
@@ -117,7 +144,7 @@ export function PromptCard({ prompt, number, active, ending = false, narration }
 }
 
 /** DESIGN.md's "Audio Replay Trigger": a round micro-button with a cobalt icon. */
-function ListenButton({ narration, ending }: { narration: NarrationControl; ending: boolean }) {
+function ListenButton({ narration, ending, disabled }: { narration: NarrationControl; ending: boolean; disabled?: boolean }) {
   const { phase } = narration
   const label =
     phase === 'loading' ? 'Loading narration' : phase === 'playing' ? 'Pause narration' : ending ? 'Listen to the ending' : 'Listen to scene'
@@ -129,9 +156,10 @@ function ListenButton({ narration, ending }: { narration: NarrationControl; endi
       aria-label={label}
       title={label}
       aria-busy={phase === 'loading'}
+      disabled={disabled}
       onClick={narration.onToggle}
       className={cn(
-        'flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border transition-all outline-none hover:scale-105 focus-visible:ring-3 focus-visible:ring-primary-container/30 active:scale-95',
+        'flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border transition-all outline-none hover:scale-105 focus-visible:ring-3 focus-visible:ring-primary-container/30 active:scale-95 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:scale-100',
         phase === 'playing'
           ? 'border-tertiary bg-tertiary-container text-on-tertiary'
           : phase === 'paused'
@@ -141,6 +169,54 @@ function ListenButton({ narration, ending }: { narration: NarrationControl; endi
     >
       <Icon className={cn('size-4', phase === 'loading' && 'animate-spin')} aria-hidden />
     </button>
+  )
+}
+
+const READ_BUTTON: Record<ReadAloudView['phase'], string> = {
+  idle: 'border-container-blue-soft bg-container-blue-subtle text-primary hover:border-primary',
+  listening: 'border-primary-container bg-primary-container text-on-primary',
+  blocked: 'border-error-base/30 bg-error-container text-error-base',
+  done: 'border-success-base/30 bg-success-container text-success-base',
+}
+
+/** Starts or stops reading the scene aloud: the microphone beside the listen button. */
+function ReadAloudButton({ control, onToggle }: { control: ReadAloudControl; onToggle: () => void }) {
+  const { phase } = control.view
+  const label = phase === 'listening' ? 'Stop reading aloud' : 'Read the scene aloud'
+  const Icon = phase === 'blocked' ? MicOff : Mic
+
+  return (
+    <span className="relative flex">
+      <button
+        type="button"
+        aria-label={label}
+        title={label}
+        aria-pressed={phase === 'listening'}
+        onClick={onToggle}
+        className={cn(
+          'flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-full border transition-all outline-none hover:scale-105 focus-visible:ring-3 focus-visible:ring-primary-container/30 active:scale-95',
+          READ_BUTTON[phase],
+        )}
+      >
+        <Icon className="size-4" aria-hidden />
+      </button>
+      {control.tip && (
+        <div role="note" className="absolute top-[calc(100%+0.625rem)] right-0 z-10 w-60 rounded-md border border-container-blue-soft bg-surface-pure p-3.5 pb-1.5 shadow-layer-2">
+          <span aria-hidden className="absolute -top-[7px] right-2.5 size-3 rotate-45 border-t border-l border-container-blue-soft bg-surface-pure" />
+          <p className="text-body-md font-bold text-text-headline">Try reading it aloud</p>
+          <p className="mt-1 text-bilingual-subtext font-normal text-text-muted">Say the scene out loud. Each word lights up as you read it.</p>
+          <div className="flex justify-end">
+            <button
+              type="button"
+              onClick={control.tip.onDismiss}
+              className="h-11 cursor-pointer rounded px-2 text-label-md text-primary-container outline-none hover:bg-container-blue-subtle focus-visible:ring-3 focus-visible:ring-primary-container/30"
+            >
+              Got it
+            </button>
+          </div>
+        </div>
+      )}
+    </span>
   )
 }
 
@@ -165,17 +241,75 @@ function SpeedToggle({ speed, onChange }: { speed: NarrationSpeed; onChange: (sp
   )
 }
 
-function Segments({ segments }: { segments: TextSegment[] }) {
+/** How a word of the scene stands while it is read aloud. */
+type WordState = 'todo' | 'read' | 'current' | 'stuck' | 'skipped'
+
+/** Present while a scene's words are being tracked: the state of each, by its place in the scene. */
+type Reading = { stateOf: (index: number) => WordState }
+
+function readingOf(view: ReadAloudView): Reading | undefined {
+  if (view.phase === 'idle' && view.read === 0 && view.skipped.length === 0) return undefined
+  const skipped = new Set(view.skipped)
+  return {
+    stateOf: (index) => {
+      if (skipped.has(index)) return 'skipped'
+      if (index < view.read) return 'read'
+      if (view.phase === 'listening' && index === view.read) return view.stuck ? 'stuck' : 'current'
+      return 'todo'
+    },
+  }
+}
+
+const WORD_STATES: Record<WordState, string> = {
+  todo: '',
+  read: 'bg-container-blue-soft text-on-primary-fixed-variant',
+  current: 'bg-surface-pure ring-2 ring-primary-container ring-inset',
+  stuck: 'bg-pending-container text-pending-text ring-2 ring-pending-base ring-inset',
+  skipped: 'bg-surface-muted text-text-muted',
+}
+
+/** One word of the scene, lit up as the learner gets to it. Its padding is cancelled out, so the text doesn't move. */
+function ReadWord({ state, children }: { state: WordState; children: ReactNode }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  // Keep the word being read in view, clear of the bar at the bottom.
+  useEffect(() => {
+    if (state === 'current' || state === 'stuck') ref.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+  }, [state])
+
+  return (
+    <span
+      ref={ref}
+      data-read-state={state}
+      className={cn('-mx-0.5 scroll-mt-24 scroll-mb-64 rounded-sm px-0.5 transition-colors duration-150', WORD_STATES[state])}
+    >
+      {children}
+    </span>
+  )
+}
+
+/** Text with each of its words marked for reading; `start` is the place in the scene of its first word. */
+function Words({ text, start, reading }: { text: string; start: number; reading: Reading }) {
+  let index = start
+  return splitWords(text).map((part, i) => (i % 2 === 0 ? part : <ReadWord key={i} state={reading.stateOf(index++)}>{part}</ReadWord>))
+}
+
+/** `start` is the place in the scene of the first word of `segments`, when the words are being read. */
+function Segments({ segments, reading, start = 0 }: { segments: TextSegment[]; reading?: Reading; start?: number }) {
+  let index = start
   return segments.map((segment, i) => {
-    if (segment.kind === 'text') return segment.text
-    if (segment.gloss) return <GlossedTerm key={i} word={segment.word} gloss={segment.gloss} />
-    if (segment.translation) return <TranslatableTerm key={i} word={segment.word} translation={segment.translation} />
-    return segment.word
+    const text = segment.kind === 'text' ? segment.text : segment.word
+    const first = index
+    index += reading ? countWords(text) : 0
+    const content = reading ? <Words text={text} start={first} reading={reading} /> : text
+    if (segment.kind === 'text') return <Fragment key={i}>{content}</Fragment>
+    if (segment.gloss) return <GlossedTerm key={i} word={content} gloss={segment.gloss} />
+    if (segment.translation) return <TranslatableTerm key={i} word={content} translation={segment.translation} />
+    return <Fragment key={i}>{content}</Fragment>
   })
 }
 
 /** A hard word or phrase: dotted blue underline, its English always shown beneath. */
-function GlossedTerm({ word, gloss }: { word: string; gloss: string }) {
+function GlossedTerm({ word, gloss }: { word: ReactNode; gloss: string }) {
   return (
     <span className="mx-0.5 inline-flex flex-col items-center px-0.5 align-baseline">
       <span className="font-semibold text-primary underline decoration-primary/50 decoration-dotted underline-offset-3">{word}</span>
@@ -189,7 +323,7 @@ function GlossedTerm({ word, gloss }: { word: string; gloss: string }) {
 }
 
 /** Any other word or phrase: a thin solid underline; tapping it shows its English beneath. */
-function TranslatableTerm({ word, translation }: { word: string; translation: string }) {
+function TranslatableTerm({ word, translation }: { word: ReactNode; translation: string }) {
   const [shown, setShown] = useState(false)
 
   return (

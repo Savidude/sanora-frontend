@@ -10,7 +10,11 @@ import { cn } from '@/lib/utils'
 import { episodeKey, episodeQuery } from './api'
 import { ClarifySheet } from './clarify-sheet'
 import { ResponseBubble, type ClarifyControl } from './feedback-card'
-import { PromptCard, type NarrationControl } from './prompt-card'
+import { PromptCard, type NarrationControl, type ReadAloudControl } from './prompt-card'
+import { ReadAloudDock } from './read-aloud/read-aloud-dock'
+import { markSeen, seen } from './read-aloud/first-use'
+import { ReadAloudIntro } from './read-aloud/read-aloud-intro'
+import { useReadAloud } from './read-aloud/use-read-aloud'
 import type { Episode } from './types'
 import { useClarifications, type Clarification } from './use-clarifications'
 import { useNarration } from './use-narration'
@@ -61,13 +65,44 @@ export function EpisodePage() {
   const clarifiedIndex = data?.turns.findIndex((t) => clarifying != null && t.response?.messageId === clarifying) ?? -1
   const clarifiedResponse = clarifiedIndex >= 0 ? data?.turns[clarifiedIndex].response : undefined
 
+  // Reading scenes aloud: the first time, a word about the microphone comes first.
+  const readAloud = useReadAloud(data?.turns.length ?? 0)
+
   // Listening to scenes: one plays at a time, and a new turn stops it.
   const narration = useNarration(data?.sessionId, data?.turns.length ?? 0)
   const narrationOf = (messageId: string): NarrationControl => ({
     ...narration.of(messageId),
-    onToggle: () => narration.toggle(messageId),
+    // The microphone and the narration would hear each other: only one at a time.
+    onToggle: () => {
+      readAloud.stop()
+      narration.toggle(messageId)
+    },
     onSpeedChange: narration.setSpeed,
   })
+
+  const [intro, setIntro] = useState<{ key: string; words: string[] }>()
+  const [tipDismissed, setTipDismissed] = useState(() => seen('tip'))
+  const dismissTip = () => {
+    markSeen('tip')
+    setTipDismissed(true)
+  }
+  const startReading = (key: string, words: string[]) => {
+    narration.stop()
+    readAloud.toggle(key, words)
+  }
+  const readAloudOf = (key: string, offerTip: boolean): ReadAloudControl | undefined =>
+    readAloud.supported
+      ? {
+          view: readAloud.of(key),
+          onToggle: (words) => {
+            dismissTip()
+            if (readAloud.of(key).phase === 'listening') readAloud.stop()
+            else if (!seen('intro')) setIntro({ key, words })
+            else startReading(key, words)
+          },
+          tip: offerTip && !tipDismissed ? { onDismiss: dismissTip } : undefined,
+        }
+      : undefined
 
   return (
     <div
@@ -76,7 +111,9 @@ export function EpisodePage() {
     >
       <EpisodeHeader date={date} title={story?.title} episode={data} />
 
-      <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-5 px-3.5 pt-[calc(5.5rem+env(safe-area-inset-top))] pb-[calc(9rem+env(safe-area-inset-bottom)+var(--keyboard-inset))]">
+      <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-5 px-3.5 pt-[calc(5.5rem+env(safe-area-inset-top))] pb-[calc(9rem+env(safe-area-inset-bottom)+var(--keyboard-inset))]"
+        style={readAloud.active ? { paddingBottom: 'calc(14rem + env(safe-area-inset-bottom))' } : undefined}
+      >
         {episode.isPending ? (
           <EpisodeSkeleton resuming={session != null} />
         ) : episode.isError ? (
@@ -110,6 +147,7 @@ export function EpisodePage() {
             clarifications={clarifications.of}
             onClarify={setClarifying}
             narration={narrationOf}
+            readAloud={readAloudOf}
           />
         )}
       </main>
@@ -124,7 +162,18 @@ export function EpisodePage() {
         keyboardInset={keyboardInset}
       />
 
-      {data && !data.complete && (
+      <ReadAloudIntro
+        open={intro !== undefined}
+        onAllow={() => {
+          if (intro) startReading(intro.key, intro.words)
+          setIntro(undefined)
+        }}
+        onClose={() => setIntro(undefined)}
+      />
+
+      {readAloud.active && <ReadAloudDock view={readAloud.active} onStop={readAloud.stop} onSkip={readAloud.skip} onRetry={readAloud.retry} />}
+
+      {data && !data.complete && !readAloud.active && (
         <ReplyDock
           draft={draft}
           onDraftChange={setDraft}
@@ -202,9 +251,11 @@ type ConversationProps = {
   onClarify: (messageId: string) => void
   /** The listen button of a tutor message's scene. */
   narration: (messageId: string) => NarrationControl
+  /** Reading a scene aloud, by its key; the tip is offered on the scene waiting for a reply. */
+  readAloud: (key: string, offerTip: boolean) => ReadAloudControl | undefined
 }
 
-function Conversation({ episode, prologue, turn, advanceError, onRetryAdvance, clarifications, onClarify, narration }: ConversationProps) {
+function Conversation({ episode, prologue, turn, advanceError, onRetryAdvance, clarifications, onClarify, narration, readAloud }: ConversationProps) {
   const pendingReply = turn.step === 'reviewing' ? turn.reply : undefined
   const latestReviewRef = useRef<HTMLDivElement>(null)
   const typingRef = useRef<HTMLDivElement>(null)
@@ -242,6 +293,7 @@ function Conversation({ episode, prologue, turn, advanceError, onRetryAdvance, c
                 active={isOpen}
                 ending={isEnding}
                 narration={turn.prompt.messageId ? narration(turn.prompt.messageId) : undefined}
+                readAloud={readAloud(`scene-${number}`, isOpen)}
               />
             </div>
             {turn.response && (
