@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { fetchAuthSession, getCurrentUser } from 'aws-amplify/auth'
 import { renderApp } from '@/test/app'
 import {
+  annotatedResponse,
   continueCorrectResponse,
   continueIncorrectResponse,
   continueMinorResponse,
@@ -154,6 +155,8 @@ describe('EpisodePage', () => {
 
     // Hard words keep their gloss on show, and no markup leaks through.
     expect(within(scene).getByText('istuutuu', { selector: 'span.font-semibold' }).parentElement).toHaveTextContent('sits down')
+    // A word is either help or a gloss, never both: help words have nothing more to tap.
+    expect(within(scene).queryByRole('button', { name: /istuutuu/ })).not.toBeInTheDocument()
     expect(scene).not.toHaveTextContent(/\[\[|\]\]/)
     expect(within(scene).getByText('Kysymys').parentElement).toHaveTextContent(/^KysymysOtatko.*lukee\?$/)
 
@@ -169,6 +172,29 @@ describe('EpisodePage', () => {
 
     await user.click(word)
     expect(within(scene).queryByText('empty')).not.toBeInTheDocument()
+  })
+
+  it('shows an annotated scene with its help, and taps reveal the rest', async () => {
+    const user = userEvent.setup()
+    fetchMock.mockRestore()
+    fetchMock = mockStoryApi('2026-11-24', { initialize: () => Response.json(annotatedResponse) })
+    renderApp('/story/2026-11-24')
+    const scene = await firstScene()
+
+    // Hard words show their help straight away; the text itself is used as sent.
+    expect(within(scene).getByText('istuutuu', { selector: 'span.font-semibold' }).parentElement).toHaveTextContent('sits down')
+    // A word is either help or a gloss, never both: help words have nothing more to tap.
+    expect(within(scene).queryByRole('button', { name: /istuutuu/ })).not.toBeInTheDocument()
+    expect(scene).toHaveTextContent('Siinä lukee: "Lähde (leave) nyt."')
+    expect(within(scene).getByText('Kysymys').parentElement).toHaveTextContent(/^KysymysOtatko.*lapun\?$/)
+
+    const word = within(scene).getByRole('button', { name: 'tyhjän' })
+    expect(within(scene).queryByText('empty')).not.toBeInTheDocument()
+    await user.click(word)
+    expect(within(word).getByText('empty')).toBeVisible()
+
+    // Unannotated words are plain text.
+    expect(within(scene).queryByRole('button', { name: 'Arthur' })).not.toBeInTheDocument()
   })
 
   it('shows the English translation and hints on request', async () => {

@@ -38,8 +38,11 @@ type PromptCardProps = {
 /** The tutor's side of a turn: the scene in Finnish with glosses, its question, the translation and hints. */
 export function PromptCard({ prompt, number, active, ending = false, narration, readAloud }: PromptCardProps) {
   const { narrative, question } = useMemo(
-    () => (ending ? { narrative: parseGlosses(prompt.finnish), question: null } : parsePrompt(prompt.finnish)),
-    [prompt.finnish, ending],
+    () =>
+      ending
+        ? { narrative: parseGlosses(prompt.finnish, prompt.annotations), question: null }
+        : parsePrompt(prompt.finnish, prompt.annotations),
+    [prompt.finnish, prompt.annotations, ending],
   )
   const [showTranslation, setShowTranslation] = useState(false)
   const translationId = useId()

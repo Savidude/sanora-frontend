@@ -1,4 +1,4 @@
-import type { DailyHistoryResponse, DailyTutorResponse, NarrationResponse } from '@/features/episode/types'
+import type { DailyHistoryResponse, DailyTutorResponse, NarrationResponse, TutorAnnotation } from '@/features/episode/types'
 import { calendarResponse } from './calendar-api'
 
 /** A real `initialize` response, from the backend. */
@@ -20,7 +20,40 @@ export const initializeResponse: DailyTutorResponse = {
   session_id: 'a9df9bf916f149f5a02548b04d2b3f41',
 }
 
-/** `message` in the current format: every word translated in `[[ ]]`, hard ones also glossed in brackets. */
+/** Annotations for `words` (`[word, english, kind?]`, in order) placed in `message` as the backend places them. */
+function annotate(message: string, words: [string, string, TutorAnnotation['kind']?][]): TutorAnnotation[] {
+  let cursor = 0
+  return words.map(([word, english, kind = 'gloss']) => {
+    const start = message.indexOf(word, cursor)
+    if (start < 0) throw new Error(`"${word}" is not in the message`)
+    cursor = start + word.length
+    return { start, end: cursor, english, kind }
+  })
+}
+
+const annotatedMessage =
+  'Arthur istuutuu ja näkee tyhjän kupin. Siinä lukee: "Lähde nyt." Otatko lapun?'
+
+/** `initialize` in the current format: plain Finnish, with the English for its words as annotations. */
+export const annotatedResponse: DailyTutorResponse = {
+  ...initializeResponse,
+  message: annotatedMessage,
+  message_en: 'Arthur sits down and sees an empty cup. It says: "Leave now." Do you pick up the note?',
+  annotations: annotate(annotatedMessage, [
+    ['istuutuu', 'sits down', 'help'],
+    ['näkee', 'sees'],
+    ['tyhjän', 'empty'],
+    ['kupin', 'cup'],
+    ['Siinä', 'in it'],
+    ['lukee', 'says'],
+    ['Lähde', 'leave', 'help'],
+    ['nyt', 'now'],
+    ['Otatko', 'do you pick up', 'help'],
+    ['lapun', 'the note'],
+  ]),
+}
+
+/** `message` in the older inline format: every word translated in `[[ ]]`, hard ones also glossed in brackets. */
 export const translatedMessage =
   'Arthur[[Arthur]] istuutuu[[sits down]](sits down) ja[[and]] näkee[[sees]] tyhjän[[empty]] kupin[[cup]]—mutta[[but]] nyt[[now]] reunassa[[on the rim]](on the rim) on[[there is]] kiinni[[stuck]](stuck) pieni[[small]] lappu[[note]]. Otatko[[do you pick up]](do you pick up) lapun[[the note]] lukeaksesi[[to read]](to read), mitä[[what]] siinä[[it]] lukee[[says]]?'
 

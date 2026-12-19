@@ -1,3 +1,5 @@
+import type { TutorAnnotation } from './types'
+
 /**
  * A run of plain text, or a Finnish word or phrase with help attached:
  * `gloss` is shown under it straight away (the tutor bracketed it as hard),
@@ -98,8 +100,32 @@ function parseTranslated(text: string): TextSegment[] {
   return segments
 }
 
-/** Splits Finnish text into plain runs and words or phrases with a gloss or translation. */
-export function parseGlosses(text: string): TextSegment[] {
+/**
+ * The tutor's current format: plain Finnish, with the English for each word or phrase sent
+ * alongside by offset. A `gloss` annotation is shown on tap (a term's `translation`); a `help`
+ * one, for hard words, is shown beneath the word (a term's `gloss`).
+ */
+function parseAnnotated(text: string, annotations: TutorAnnotation[]): TextSegment[] {
+  const { segments, pushText } = segmentList()
+  let last = 0
+  for (const { start, end, english, kind } of annotations) {
+    // The backend sends them ordered and inside the text; skip any that aren't rather than garble the scene.
+    if (start < last || end <= start || end > text.length) continue
+    pushText(text.slice(last, start))
+    const word = text.slice(start, end)
+    segments.push(kind === 'help' ? { kind: 'term', word, gloss: english } : { kind: 'term', word, translation: english })
+    last = end
+  }
+  pushText(text.slice(last))
+  return segments
+}
+
+/**
+ * Splits Finnish text into plain runs and words or phrases with a gloss or translation.
+ * With `annotations` the text is plain; without, the English is inline and parsed out.
+ */
+export function parseGlosses(text: string, annotations?: TutorAnnotation[]): TextSegment[] {
+  if (annotations) return parseAnnotated(text, annotations)
   return text.includes('[[') ? parseTranslated(text) : parseBracketGlosses(text)
 }
 
@@ -135,10 +161,32 @@ function parseBracketGlosses(text: string): TextSegment[] {
 // punctuation, so they are skipped over as a whole.
 const FINAL_SENTENCE = /^([\s\S]*[.!?…][”"»]?)\s+((?:\[\[[^\]]*\]\]|\([^()]*\)|[^.!?…()[\]])+[.!?…]?[”"»]?)\s*$/
 
+// The same split for plain text, which has no markers to skip over.
+const PLAIN_FINAL_SENTENCE = /^([\s\S]*[.!?…][”"»]?)(\s+)([^.!?…]+[.!?…]?[”"»]?)\s*$/
+
 /** Separates the prompt's final sentence, the question the learner answers, from the scene before it. */
-export function parsePrompt(finnish: string): ParsedPrompt {
+export function parsePrompt(finnish: string, annotations?: TutorAnnotation[]): ParsedPrompt {
+  if (annotations) return parseAnnotatedPrompt(finnish, annotations)
   const text = finnish.trim()
   const match = FINAL_SENTENCE.exec(text)
   if (!match) return { narrative: parseGlosses(text), question: null }
   return { narrative: parseGlosses(match[1]), question: parseGlosses(match[2]) }
+}
+
+/** `parsePrompt` for plain text, giving each part the annotations that fall in it. The text isn't trimmed, so offsets still fit. */
+function parseAnnotatedPrompt(text: string, annotations: TutorAnnotation[]): ParsedPrompt {
+  const match = PLAIN_FINAL_SENTENCE.exec(text)
+  if (!match) return { narrative: parseAnnotated(text, annotations), question: null }
+
+  const [, scene, gap, question] = match
+  const questionStart = scene.length + gap.length
+  return {
+    narrative: parseAnnotated(scene, annotations.filter((a) => a.end <= scene.length)),
+    question: parseAnnotated(
+      question,
+      annotations
+        .filter((a) => a.start >= questionStart)
+        .map((a) => ({ ...a, start: a.start - questionStart, end: a.end - questionStart })),
+    ),
+  }
 }

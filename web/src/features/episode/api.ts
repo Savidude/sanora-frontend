@@ -13,8 +13,12 @@ const TUTOR_TIMEOUT_MS = 120_000
 const unescapeQuotes = (text: string) => text.replace(/\\(["'])/g, '$1')
 
 function toPrompt(response: TutorResponse, messageId?: string | null): StoryPrompt {
+  // Annotations index into the message, so an annotated message is used exactly as sent
+  // (the backend unescapes its quotes before annotating).
+  const annotations = response.annotations ?? undefined
   return {
-    finnish: unescapeQuotes(response.message),
+    finnish: annotations ? response.message : unescapeQuotes(response.message),
+    annotations,
     english: response.message_en == null ? undefined : unescapeQuotes(response.message_en),
     hints: response.hints ?? [],
     messageId: messageId ?? undefined,

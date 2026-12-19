@@ -1,3 +1,4 @@
+import type { TutorAnnotation } from './types'
 import { parseGlosses, parsePrompt } from './prompt-text'
 
 describe('parseGlosses', () => {
@@ -86,6 +87,93 @@ describe('parseGlosses with phrases', () => {
 
   it('leaves brackets with no word before them as written', () => {
     expect(parseGlosses('(hiljaa) Näet.')).toEqual([{ kind: 'text', text: '(hiljaa) Näet.' }])
+  })
+})
+
+describe('annotated messages', () => {
+  const message = 'Mies ojentaa sinulle kirjeen. Avaatko sen?'
+  const annotations = [
+    { start: 0, end: 4, english: 'man', kind: 'gloss' },
+    { start: 5, end: 12, english: 'hands', kind: 'help' },
+    { start: 13, end: 20, english: 'to you', kind: 'gloss' },
+    { start: 21, end: 28, english: 'the letter', kind: 'gloss' },
+    { start: 30, end: 37, english: 'do you open', kind: 'gloss' },
+    { start: 38, end: 41, english: 'it', kind: 'gloss' },
+  ] satisfies TutorAnnotation[]
+
+  it('slices the text at its annotations, showing help under the word and glosses on tap', () => {
+    expect(parseGlosses(message, annotations)).toEqual([
+      { kind: 'term', word: 'Mies', translation: 'man' },
+      { kind: 'text', text: ' ' },
+      { kind: 'term', word: 'ojentaa', gloss: 'hands' },
+      { kind: 'text', text: ' ' },
+      { kind: 'term', word: 'sinulle', translation: 'to you' },
+      { kind: 'text', text: ' ' },
+      { kind: 'term', word: 'kirjeen', translation: 'the letter' },
+      { kind: 'text', text: '. ' },
+      { kind: 'term', word: 'Avaatko', translation: 'do you open' },
+      { kind: 'text', text: ' ' },
+      { kind: 'term', word: 'sen', translation: 'it' },
+      { kind: 'text', text: '?' },
+    ])
+  })
+
+  it('splits off the final sentence and moves its annotations with it', () => {
+    const { narrative, question } = parsePrompt(message, annotations)
+    expect(narrative.at(-1)).toEqual({ kind: 'text', text: '.' })
+    expect(question).toEqual([
+      { kind: 'term', word: 'Avaatko', translation: 'do you open' },
+      { kind: 'text', text: ' ' },
+      { kind: 'term', word: 'sen', translation: 'it' },
+      { kind: 'text', text: '?' },
+    ])
+  })
+
+  it('finds the question after a quoted sentence', () => {
+    const quoted = 'Hän sanoo: ”Lähde nyt.” Lähdetkö?'
+    const { narrative, question } = parsePrompt(quoted, [{ start: 24, end: 32, english: 'do you leave', kind: 'gloss' }])
+    expect(narrative).toEqual([{ kind: 'text', text: 'Hän sanoo: ”Lähde nyt.”' }])
+    expect(question).toEqual([
+      { kind: 'term', word: 'Lähdetkö', translation: 'do you leave' },
+      { kind: 'text', text: '?' },
+    ])
+  })
+
+  it('has no question when the prompt is a single sentence', () => {
+    const { narrative, question } = parsePrompt('Avaatko sen?', [{ start: 0, end: 7, english: 'do you open', kind: 'gloss' }])
+    expect(question).toBeNull()
+    expect(narrative[0]).toEqual({ kind: 'term', word: 'Avaatko', translation: 'do you open' })
+  })
+
+  it('keeps words translated together as one term', () => {
+    expect(
+      parseGlosses('Minulla on avain.', [
+        { start: 0, end: 10, english: 'I have', kind: 'help' },
+        { start: 11, end: 16, english: 'a key', kind: 'gloss' },
+      ]),
+    ).toEqual([
+      { kind: 'term', word: 'Minulla on', gloss: 'I have' },
+      { kind: 'text', text: ' ' },
+      { kind: 'term', word: 'avain', translation: 'a key' },
+      { kind: 'text', text: '.' },
+    ])
+  })
+
+  it('reads no inline glosses into a plain message without annotations', () => {
+    expect(parseGlosses('Ovi on auki (vähän).', [])).toEqual([{ kind: 'text', text: 'Ovi on auki (vähän).' }])
+  })
+
+  it('skips annotations that overlap or fall outside the text', () => {
+    expect(
+      parseGlosses('Avaatko sen?', [
+        { start: 0, end: 7, english: 'do you open', kind: 'gloss' },
+        { start: 5, end: 11, english: 'overlaps', kind: 'gloss' },
+        { start: 8, end: 40, english: 'too long', kind: 'gloss' },
+      ]),
+    ).toEqual([
+      { kind: 'term', word: 'Avaatko', translation: 'do you open' },
+      { kind: 'text', text: ' sen?' },
+    ])
   })
 })
 

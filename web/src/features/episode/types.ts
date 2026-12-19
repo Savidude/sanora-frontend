@@ -19,12 +19,27 @@ export type TutorResponseReview = {
   } | null
 }
 
+/**
+ * English help for one word or phrase of a tutor message: `message.slice(start, end)`.
+ * `gloss` is its meaning in context, shown when tapped; `help`, given only for hard words, is shown beneath it.
+ */
+/**
+ * The English for `message.slice(start, end)`, a Finnish word or phrase: shown when the word is tapped
+ * (`gloss`), or under it straight away (`help`, for words that are hard for a beginner).
+ */
+export type TutorAnnotation = { start: number; end: number; english: string; kind: 'gloss' | 'help' }
+
 /** Response of `POST /api/v1/daily/chat/initialize` and `.../advance`. */
 export type DailyTutorResponse = {
-  /** The tutor's prompt in Finnish, with English glosses in brackets. Its last sentence is the question. */
+  /**
+   * The tutor's prompt in plain Finnish. Its last sentence is the question. Messages from before
+   * `annotations` existed have English glosses inline instead (`sana[[word]](help)`).
+   */
   message: string
   message_en: string | null
   hints: TutorHint[]
+  /** Help for words of `message`, in order. `null` or missing on messages with inline glosses. */
+  annotations?: TutorAnnotation[] | null
   current_story_state: number
   total_story_states: number
   story_complete: boolean
@@ -96,10 +111,12 @@ export type Hint = {
 /** One step of the story: a scene in Finnish that ends by asking the learner to act. */
 export type StoryPrompt = {
   /**
-   * The scene in Finnish, as the tutor writes it: harder words carry an English
-   * gloss in brackets right after them, e.g. `kuiskauksen (a whisper)`.
+   * The scene in Finnish. With `annotations` it is plain text; without, it is in an older
+   * format with the English inline, e.g. `kuiskauksen[[a whisper]]` or `kuiskauksen (a whisper)`.
    */
   finnish: string
+  /** Help for words of `finnish`, by offset. Missing on scenes with inline English. */
+  annotations?: TutorAnnotation[]
   /** A fluent English translation of the whole prompt. */
   english?: string
   hints: Hint[]
