@@ -21,12 +21,26 @@ export function tokenize(transcript: string) {
   return transcript.split(/\s+/).map(normalizeWord).filter(Boolean)
 }
 
-function editDistance(a: string, b: string) {
-  let previous = Array.from({ length: b.length + 1 }, (_, i) => i)
+/** Letters a recogniser (or an accent) easily swaps for each other: swapping them costs half. */
+const SIMILAR = new Set(['aä', 'oö', 'uy', 'eä', 'dt', 'kg', 'pb', 'vw', 'sz', 'ij'].flatMap(([x, y]) => [x + y, y + x]))
+
+/**
+ * How far apart two words are, in letters changed, added or removed. Changes a
+ * recogniser often makes to a correctly said word cost half: a long sound heard
+ * short or a short one long (`tulee`/`tule`, `kahvila`/`kahvilla`), and similar
+ * sounds (`ä`/`a`, `d`/`t`). Not `lenient`, every change costs one.
+ */
+export function editDistance(a: string, b: string, { lenient = true } = {}) {
+  const half = lenient ? 0.5 : 1
+  const insertCost = (j: number) => (j >= 2 && b[j - 1] === b[j - 2] ? half : 1)
+  let previous = [0]
+  for (let j = 1; j <= b.length; j++) previous[j] = previous[j - 1] + insertCost(j)
   for (let i = 1; i <= a.length; i++) {
-    const row = [i]
+    const removed = i >= 2 && a[i - 1] === a[i - 2] ? half : 1
+    const row = [previous[0] + removed]
     for (let j = 1; j <= b.length; j++) {
-      row[j] = Math.min(previous[j] + 1, row[j - 1] + 1, previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1))
+      const swap = a[i - 1] === b[j - 1] ? 0 : SIMILAR.has(a[i - 1] + b[j - 1]) ? half : 1
+      row[j] = Math.min(previous[j] + removed, row[j - 1] + insertCost(j), previous[j - 1] + swap)
     }
     previous = row
   }
@@ -55,28 +69,37 @@ function withoutClitic(expected: string, heard: string) {
   return heard.length >= 4 && WORD_END.test(heard) && CLITICS.some((clitic) => expected === heard + clitic)
 }
 
+/** How much `heard` may differ from an `expected` word of this length (see `editDistance`). */
+function allowance(length: number) {
+  if (length <= 3) return 0.5
+  if (length === 4) return 1
+  if (length <= 7) return 1.5
+  if (length <= 10) return 2
+  return 3
+}
+
 /**
- * Whether `heard` is the `expected` word. Both are normalised. Recognisers often
- * slip a letter in a long word, so a long word may differ a little (`close`),
- * but short words must be exact, and a word must end the way the expected one
- * does: in Finnish the ending is the grammar (`talossa` is not `talosta`).
- * A fragment of the word (`kaup` for `kauppa`) is too far away to match.
+ * Whether `heard` is the `expected` word. Both are normalised. The learner is
+ * reading the word from the screen, so a recogniser that hears something close
+ * to it most likely misheard it: a word may differ a little (`close`), more
+ * for a long word, and less for a short one. It must start the same way, though,
+ * and a fragment of the word (`kaup` for `kauppa`, as the recogniser hears a
+ * word while it's still being said) is not the word.
  */
 export function matchKind(expected: string, heard: string): MatchKind | null {
   if (expected === heard) return 'exact'
   if (withoutClitic(expected, heard)) return 'close'
-  if (expected.length < 4 || heard.length < 4) return null
-  const allowed = expected.length >= 9 ? 2 : expected.length >= 5 ? 1 : 0
-  if (Math.abs(expected.length - heard.length) > allowed) return null
-  if (expected.slice(-2) !== heard.slice(-2)) return null
-  return editDistance(expected, heard) <= allowed ? 'close' : null
+  if (!heard || (heard[0] !== expected[0] && !SIMILAR.has(expected[0] + heard[0]))) return null
+  // A start of the word is a fragment, unless it lacks only its last letter and could be a whole word (`tule` for `tulee`).
+  if (expected.startsWith(heard) && (expected.length - heard.length > 1 || !WORD_END.test(heard))) return null
+  return editDistance(expected, heard) <= allowance(expected.length) ? 'close' : null
 }
 
 /** Whether `heard`, which isn't the word, sounds like a try at it: a start of it, or similar. */
 export function isAttempt(expected: string, heard: string) {
   if (heard.length < 2 || heard[0] !== expected[0]) return false
   if (expected.startsWith(heard)) return true
-  return 1 - editDistance(expected, heard) / Math.max(expected.length, heard.length) >= 0.4
+  return 1 - editDistance(expected, heard, { lenient: false }) / Math.max(expected.length, heard.length) >= 0.4
 }
 
 /** Words this short are often not picked up by the recogniser, so a learner isn't held back by them. */
@@ -129,15 +152,19 @@ export type Advance = {
   attempts: { index: number; text: string }[]
   /** A close match waiting to be heard again before it counts. */
   pendingClose?: string
+  /** How many of the heard words were used up by the words read: those after are still to be matched. */
+  consumed: number
 }
 
 /**
  * Moves the pointer through the words just heard. A close (not exact) match
- * counts once the recogniser is sure of it (`final`) or has said it twice in a
- * row (`pendingClose` from the previous call).
+ * counts once the recogniser is sure of it: it's `final`, it has been heard
+ * again (`pendingClose` from the previous call, or earlier in these words), or
+ * the recogniser has moved on to another word after it. Until then it may be a
+ * word still being said.
  */
 export function advance(expected: string[], pointer: number, heard: string[], options: { final: boolean; pendingClose?: string }): Advance {
-  const result: Advance = { pointer, committed: [], missed: [], attempts: [] }
+  const result: Advance = { pointer, committed: [], missed: [], attempts: [], consumed: 0 }
   for (let h = 0; h < heard.length; h++) {
     if (result.pointer >= expected.length) break
     const target = expected[result.pointer]
@@ -147,13 +174,17 @@ export function advance(expected: string[], pointer: number, heard: string[], op
       result.committed.push({ index: result.pointer, assumed: false })
       result.pointer += 1
       h += 1
+      result.consumed = h + 1
       continue
     }
     const word = heard[h]
     const kind = matchKind(target, word)
-    if (kind === 'exact' || (kind === 'close' && (options.final || options.pendingClose === word))) {
+    const sure = options.final || options.pendingClose === word || result.pendingClose === word || h < heard.length - 1
+    if (kind === 'exact' || (kind === 'close' && sure)) {
       result.committed.push({ index: result.pointer, assumed: false })
       result.pointer += 1
+      result.pendingClose = undefined
+      result.consumed = h + 1
       continue
     }
     if (kind === 'close') {
@@ -165,6 +196,7 @@ export function advance(expected: string[], pointer: number, heard: string[], op
       for (let i = 0; i < jump; i++) result.committed.push({ index: result.pointer + i, assumed: true })
       result.committed.push({ index: result.pointer + jump, assumed: false })
       result.pointer += jump + 1
+      result.consumed = h + 1
       continue
     }
     const ahead = catchUp(expected, result.pointer, heard, h)
@@ -177,6 +209,7 @@ export function advance(expected: string[], pointer: number, heard: string[], op
       result.committed.push({ index: result.pointer + ahead, assumed: false })
       result.pointer += ahead + 1
       result.pendingClose = undefined
+      result.consumed = h + 1
       continue
     }
     if (isAttempt(target, word)) result.attempts.push({ index: result.pointer, text: word })

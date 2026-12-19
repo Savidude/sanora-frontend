@@ -49,6 +49,15 @@ const RESTART_DELAY_MS = 200
  * stalled (browsers end one after a few seconds of silence), so it is replaced.
  */
 export const STALL_MS = 15_000
+/**
+ * A recogniser that has heard words but then hears nothing new for this long
+ * is stopped and started again. Chrome can go on listening, sending what it
+ * heard before again and again, but not hear the word the learner keeps
+ * repeating; a new run of it does. Stopping also makes it settle what it heard.
+ */
+export const NUDGE_MS = 1500
+/** How long a stopped recogniser has to end before it's replaced. */
+const END_WAIT_MS = 1500
 
 /**
  * Where the reading stood when the recogniser began a phrase (one of its
@@ -56,17 +65,28 @@ export const STALL_MS = 15_000
  * everything heard so far, so each version is worked out afresh from here,
  * rather than added on top of the last version.
  */
-type PhraseStart = {
-  /** The phrase's index in the recogniser's results. */
-  index: number
+type PhraseBase = {
   pointer: number
   attempts: string[]
   skipped: number[]
   pendingClose?: string
-  /** Words at the phrase's start to leave out: what was heard before the learner skipped a word. */
+  /** Words at the phrase's start to leave out: those heard before this point. */
   from: number
+}
+
+type PhraseStart = PhraseBase & {
+  /** The phrase's index in the recogniser's results. */
+  index: number
   /** How many words the latest version of the phrase has. */
   heard: number
+  /**
+   * Where the reading stood when the pointer last moved in this phrase. Each
+   * version is also worked out from here, because the recogniser can revise
+   * words earlier in a long phrase so that, worked out from the start, the
+   * phrase falls behind; the learner saying the word being read must still
+   * read it, not wait for the phrase to end.
+   */
+  tail?: PhraseBase
 }
 
 type Session = {
@@ -94,6 +114,10 @@ type Session = {
   restart?: ReturnType<typeof setTimeout>
   /** Fires if the recogniser goes quiet for too long, which means it has stalled. */
   watchdog?: ReturnType<typeof setTimeout>
+  /** Fires if, having heard words, the recogniser hears nothing new for a while (see `NUDGE_MS`). */
+  nudge?: ReturnType<typeof setTimeout>
+  /** What the recogniser sent last, to tell something new from the same again. */
+  lastSent?: string
 }
 
 /**
@@ -109,13 +133,13 @@ const ALTERNATIVES = 5
  * a try at the word being read; on a tie, the recogniser's own order (its most
  * confident first).
  */
-function bestGuess(result: RecognitionResult, run: (words: string[]) => Advance) {
+function bestGuess<T extends { outcome: Advance }>(result: RecognitionResult, run: (words: string[]) => T) {
   const score = ({ pointer, missed, attempts }: Advance) => [pointer, -missed.length, attempts.some((a) => a.index === pointer) ? 1 : 0]
-  let best: { heard: string[]; outcome: Advance; score: number[] } | undefined
+  let best: (T & { heard: string[]; score: number[] }) | undefined
   for (let k = 0; k < Math.max(result.length, 1); k++) {
     const heard = tokenize(result[k]?.transcript ?? '')
-    const outcome = run(heard)
-    const guess = { heard, outcome, score: score(outcome) }
+    const ran = run(heard)
+    const guess = { ...ran, heard, score: score(ran.outcome) }
     if (!best || isBetter(guess.score, best.score)) best = guess
   }
   return best!
@@ -137,6 +161,24 @@ function release(recognition: Recognition) {
   } catch {
     // Already stopped.
   }
+}
+
+/** With `sanora.read-aloud.debug` set in local storage, what the recogniser sends is logged, to see why a word isn't read. */
+function debug(...what: unknown[]) {
+  try {
+    if (!localStorage.getItem('sanora.read-aloud.debug')) return
+  } catch {
+    return
+  }
+  const [kind, event] = what
+  if (kind === 'result' && event && typeof event === 'object' && 'results' in event) {
+    const { resultIndex, results } = event as RecognitionEvent
+    const phrases = Array.from({ length: results.length }, (_, i) => {
+      const result = results[i]
+      return `${i}${result.isFinal ? ' final' : ''}: ${Array.from({ length: result.length }, (_, k) => result[k].transcript).join(' | ')}`
+    })
+    console.debug('[read-aloud] result from', resultIndex, phrases)
+  } else console.debug('[read-aloud]', ...what)
 }
 
 const ERRORS: Record<string, ReadAloudError> = {
@@ -179,6 +221,7 @@ export function useReadAloud(turnCount: number) {
     current.ending = true
     clearTimeout(current.restart)
     clearTimeout(current.watchdog)
+    clearTimeout(current.nudge)
     release(current.recognition)
   }, [])
 
@@ -199,13 +242,19 @@ export function useReadAloud(turnCount: number) {
   )
 
   function handleResult(current: Session, event: RecognitionEvent) {
+    debug('result', event)
+    // The same as before, sent again, isn't hearing anything.
+    const sent = Array.from({ length: event.results.length }, (_, i) => `${event.results[i].isFinal ? 'final' : ''}:${event.results[i][0]?.transcript ?? ''}`).join('|')
+    if (sent === current.lastSent) return
+    current.lastSent = sent
     current.silentRestarts = 0
     watch(current)
+    nudgeLater(current)
     for (let i = event.resultIndex; i < event.results.length && session.current === current; i++) {
       const result = event.results[i]
       const transcript = result[0]?.transcript ?? ''
-      // A phrase already counted as final, sent again.
-      if (result.isFinal && current.finals.get(i) === transcript) continue
+      // A phrase already counted as final, sent again. (Not one heard since, which on Android can be the same words at the same index.)
+      if (result.isFinal && current.phrase?.index !== i && current.finals.get(i) === transcript) continue
       if (current.phrase?.index !== i) {
         current.phrase = {
           index: i,
@@ -218,21 +267,31 @@ export function useReadAloud(turnCount: number) {
         }
       }
       const phrase = current.phrase
-      // This version of the phrase, from where the reading stood when it began, as the recogniser's best fitting guess.
-      const { heard, outcome } = bestGuess(result, (words) =>
-        advance(current.expected, phrase.pointer, words.slice(phrase.from), { final: result.isFinal, pendingClose: phrase.pendingClose }),
-      )
+      // This version of the phrase, from where the reading stood when it began or when the pointer last moved
+      // (whichever reads further), as the recogniser's best fitting guess.
+      const { heard, outcome, base } = bestGuess(result, (words) => {
+        let best: { outcome: Advance; base: PhraseBase } | undefined
+        for (const base of phrase.tail ? [phrase, phrase.tail] : [phrase]) {
+          const outcome = advance(current.expected, base.pointer, words.slice(base.from), { final: result.isFinal, pendingClose: base.pendingClose })
+          if (!best || outcome.pointer > best.outcome.pointer) best = { outcome, base }
+        }
+        return best!
+      })
       phrase.heard = heard.length
       const tries = (index: number) => outcome.attempts.filter((a) => a.index === index).map((a) => a.text)
-      const attempts = outcome.pointer > phrase.pointer ? tries(outcome.pointer) : [...phrase.attempts, ...tries(phrase.pointer)]
+      const attempts = outcome.pointer > base.pointer ? tries(outcome.pointer) : [...base.attempts, ...tries(base.pointer)]
 
       // The recogniser can take back a word it had heard; what was read stays read.
       if (outcome.pointer >= current.pointer) {
-        if (outcome.pointer > current.pointer) current.stuck = false
+        // Words read past without being heard count as skipped.
+        const skipped = [...base.skipped, ...outcome.missed]
+        if (outcome.pointer > current.pointer) {
+          current.stuck = false
+          phrase.tail = { pointer: outcome.pointer, attempts: [], skipped, from: base.from + outcome.consumed }
+        }
         current.pointer = outcome.pointer
         current.attempts = attempts
-        // Words read past without being heard count as skipped.
-        current.skipped = [...phrase.skipped, ...outcome.missed]
+        current.skipped = skipped
         current.pendingClose = outcome.pendingClose
       }
       if (current.attempts.length >= STUCK_AFTER) current.stuck = true
@@ -256,9 +315,11 @@ export function useReadAloud(turnCount: number) {
   }
 
   function handleEnd(current: Session) {
+    debug('end')
     if (session.current !== current || current.ending) return
     // The browser stops listening after a while, or after silence. Carry on, unless nothing has been heard for a few tries.
     clearTimeout(current.watchdog)
+    clearTimeout(current.nudge)
     current.silentRestarts += 1
     if (current.silentRestarts > MAX_SILENT_RESTARTS) {
       giveUp()
@@ -277,6 +338,8 @@ export function useReadAloud(turnCount: number) {
     // A new run of the recogniser numbers its phrases from 0 again.
     current.phrase = undefined
     current.finals = new Map()
+    current.lastSent = undefined
+    clearTimeout(current.nudge)
     if (!replace) {
       try {
         current.recognition.start()
@@ -309,6 +372,28 @@ export function useReadAloud(turnCount: number) {
     }, STALL_MS)
   }
 
+  /**
+   * Once words are heard, waits for something new; if nothing comes, the
+   * recogniser is stopped, which ends it (and `handleEnd` starts it again), or
+   * replaced if it won't end.
+   */
+  function nudgeLater(current: Session) {
+    clearTimeout(current.nudge)
+    current.nudge = setTimeout(() => {
+      if (session.current !== current) return
+      debug('nudge')
+      const stuck = current.recognition
+      try {
+        stuck.stop()
+      } catch {
+        // Already stopped.
+      }
+      current.nudge = setTimeout(() => {
+        if (session.current === current && current.recognition === stuck) listenAgain(current, true)
+      }, END_WAIT_MS)
+    }, NUDGE_MS)
+  }
+
   /** Sets a recogniser up for the session and makes it the session's. */
   function attach(current: Session, recognition: Recognition) {
     recognition.lang = RECOGNITION_LANGUAGE
@@ -317,6 +402,7 @@ export function useReadAloud(turnCount: number) {
     recognition.maxAlternatives = ALTERNATIVES
     recognition.onresult = (event) => handleResult(current, event)
     recognition.onerror = (event) => {
+      debug('error', event.error)
       if (session.current !== current) return
       const error = ERRORS[event.error]
       if (error) fail(error)
@@ -392,7 +478,7 @@ export function useReadAloud(turnCount: number) {
     current.pendingClose = undefined
     // The phrase being heard carries on from the next word, without what was heard of the skipped one.
     const phrase = current.phrase
-    if (phrase) current.phrase = { ...phrase, pointer: current.pointer, attempts: [], skipped: current.skipped, pendingClose: undefined, from: phrase.heard }
+    if (phrase) current.phrase = { ...phrase, pointer: current.pointer, attempts: [], skipped: current.skipped, pendingClose: undefined, from: phrase.heard, tail: undefined }
     if (current.pointer >= current.expected.length) finish(current)
     else update({ read: current.pointer, attempts: [], heard: [], heardTry: false, stuck: false, skipped: current.skipped })
   }

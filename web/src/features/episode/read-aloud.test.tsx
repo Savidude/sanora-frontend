@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { fetchAuthSession, getCurrentUser } from 'aws-amplify/auth'
 import { renderApp } from '@/test/app'
 import { initializeResponse, mockStoryApi } from '@/test/episode-api'
-import { STALL_MS, TOAST_MS } from './read-aloud/use-read-aloud'
+import { NUDGE_MS, STALL_MS, TOAST_MS } from './read-aloud/use-read-aloud'
 
 vi.mock('aws-amplify/auth', () => ({
   fetchAuthSession: vi.fn(),
@@ -231,6 +231,34 @@ describe('Reading a scene aloud', () => {
     expect(stateOf('tulee')).toBe('current')
   })
 
+  it('reads the word being said even when the recogniser revises an earlier word of the phrase', async () => {
+    await startReading()
+    const rec = recognition()
+    rec.hear('kahvila on täynnä ihmisiä')
+    expect(stateOf('Tarjoilija')).toBe('current')
+
+    // Revised, the phrase no longer reads as far from its start; the learner keeps saying the word.
+    rec.hear('kahvila on tyhjä ihmisiä tarjoi tarjoi tarjoilija')
+    expect(stateOf('Tarjoilija')).toBe('read')
+    expect(stateOf('tulee')).toBe('current')
+  })
+
+  it('counts a phrase that is the same as the last one, when it was heard again', async () => {
+    const user = await startReading()
+    const rec = recognition()
+    rec.numbersEveryPhraseZero = true
+    rec.hear('kahvila on', true)
+    // Close, not exact, so it only counts once final.
+    rec.hear('ihmisia', true)
+    expect(stateOf('täynnä')).toBe('current')
+    await user.click(screen.getByRole('button', { name: 'Skip word' }))
+
+    rec.hear('ihmisia')
+    expect(stateOf('ihmisiä')).toBe('current')
+    rec.hear('ihmisia', true)
+    expect(stateOf('ihmisiä')).toBe('read')
+  })
+
   it('shows what it heard even when it was no try at the word, so the microphone is seen to work', async () => {
     await startReading()
     const rec = recognition()
@@ -287,6 +315,42 @@ describe('Reading a scene aloud', () => {
     expect(stateOf('täynnä')).toBe('read')
   })
 
+  it('starts the recogniser again when it keeps sending what it heard before, so the word being repeated is heard', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    vi.setSystemTime(new Date(2026, 10, 24, 12))
+    await startReading()
+    const rec = recognition()
+    rec.stop.mockImplementation(() => rec.onend?.())
+
+    // The learner says `täynnä` again and again; the recogniser only sends `kahvila on` again.
+    rec.hear('kahvila on')
+    // Resent more often than the wait for something new, it doesn't put that off.
+    for (let i = 0; i < 4 && !rec.stop.mock.calls.length; i++) {
+      await act(() => vi.advanceTimersByTimeAsync(NUDGE_MS / 2))
+      if (!rec.stop.mock.calls.length) rec.hear('kahvila on')
+    }
+    expect(rec.stop).toHaveBeenCalled()
+    await act(() => vi.advanceTimersByTimeAsync(300))
+    expect(rec.start).toHaveBeenCalledTimes(2)
+
+    rec.hear('täynnä')
+    expect(stateOf('täynnä')).toBe('read')
+    expect(screen.getByText('Listening…')).toBeInTheDocument()
+  })
+
+  it('replaces a recogniser that is stopped for hearing nothing new but does not end', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
+    vi.setSystemTime(new Date(2026, 10, 24, 12))
+    await startReading()
+    recognition().hear('kahvila on')
+
+    await act(() => vi.advanceTimersByTimeAsync(NUDGE_MS + 2000))
+
+    expect(FakeRecognition.instances).toHaveLength(2)
+    recognition().hear('täynnä', true)
+    expect(stateOf('täynnä')).toBe('read')
+  })
+
   it('keeps up when the learner reads on past a word it did not catch', async () => {
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
     vi.setSystemTime(new Date(2026, 10, 24, 12))
@@ -294,20 +358,20 @@ describe('Reading a scene aloud', () => {
     const rec = recognition()
 
     // `täynnä` is misheard, but the learner reads straight on.
-    rec.hear('kahvila on tyynä ihmisiä tarjoilija')
+    rec.hear('kahvila on tänään ihmisiä tarjoilija')
     expect(stateOf('täynnä')).toBe('skipped')
     expect(stateOf('ihmisiä')).toBe('read')
     expect(stateOf('Tarjoilija')).toBe('read')
     expect(stateOf('tulee')).toBe('current')
 
-    rec.hear('kahvila on tyynä ihmisiä tarjoilija tulee pöytäsi luo mitä haluat juoda', true)
+    rec.hear('kahvila on tänään ihmisiä tarjoilija tulee pöytäsi luo mitä haluat juoda', true)
     expect(await screen.findByRole('status')).toHaveTextContent('You read 10 of 11 words · 1 skipped')
   })
 
   it('counts the word after all if a revised phrase has it', async () => {
     await startReading()
     const rec = recognition()
-    rec.hear('kahvila on tyynä ihmisiä tarjoilija')
+    rec.hear('kahvila on tänään ihmisiä tarjoilija')
     expect(stateOf('täynnä')).toBe('skipped')
 
     rec.hear('kahvila on täynnä ihmisiä tarjoilija', true)

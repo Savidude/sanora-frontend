@@ -25,10 +25,25 @@ describe('matching one word', () => {
     expect(matchKind('hymyilee', 'hymy')).toBeNull()
   })
 
-  it('allows a slip in a long word, but not a different ending', () => {
+  it('allows a slip, more in a long word', () => {
     expect(matchKind('tarjoilija', 'tarjoilja')).toBe('close')
-    expect(matchKind('kahvila', 'kahvilaa')).toBeNull()
-    expect(matchKind('talossa', 'talosta')).toBeNull()
+    expect(matchKind('tarjoilija', 'tarjoileja')).toBe('close')
+    expect(matchKind('talossa', 'talosta')).toBe('close')
+    expect(matchKind('ihmisiä', 'ihmisia')).toBe('close')
+    expect(matchKind('pöytäsi', 'poytasi')).toBe('close')
+  })
+
+  it('allows a long sound heard short, or a short one long', () => {
+    expect(matchKind('kahvila', 'kahvilaa')).toBe('close')
+    expect(matchKind('kahvila', 'kahvilla')).toBe('close')
+    expect(matchKind('tulee', 'tule')).toBe('close')
+    expect(matchKind('hymyilee', 'hymyile')).toBe('close')
+  })
+
+  it('does not take a different word for the word', () => {
+    expect(matchKind('talossa', 'kalossa')).toBeNull()
+    expect(matchKind('tarjoilija', 'tarjous')).toBeNull()
+    expect(matchKind('täynnä', 'tänään')).toBeNull()
   })
 
   it('allows a word heard without its clitic, which recognisers often drop', () => {
@@ -40,13 +55,13 @@ describe('matching one word', () => {
     // Only looks like a clitic: `kaup` + `pa` is `kauppa` half said.
     expect(matchKind('kauppa', 'kaup')).toBeNull()
     expect(matchKind('kirkko', 'kirk')).toBeNull()
-    // Other endings are grammar, and still must match.
+    // Missing more than a letter, it's half heard.
     expect(matchKind('pöytäsi', 'pöytä')).toBeNull()
   })
 
-  it('wants short words exactly', () => {
+  it('wants short words nearly exactly', () => {
     expect(matchKind('luo', 'lue')).toBeNull()
-    expect(matchKind('tulee', 'tule')).toBeNull()
+    expect(matchKind('ja', 'jä')).toBe('close')
   })
 
   it('knows a try from a different word', () => {
@@ -87,6 +102,20 @@ describe('moving through the words', () => {
 
     expect(advance(expected, 4, ['tarjoilja'], { final: false, pendingClose: first.pendingClose }).pointer).toBe(5)
     expect(advance(expected, 4, ['tarjoilja'], { final: true }).pointer).toBe(5)
+  })
+
+  it('reads a close match heard twice in one phrase', () => {
+    // The learner says it again before the recogniser has ended the phrase.
+    expect(advance(expected, 4, ['tarjoilja', 'tarjoilja'], { final: false }).pointer).toBe(5)
+  })
+
+  it('reads a close match once the recogniser has moved on past it', () => {
+    expect(advance(expected, 4, ['tarjoilja', 'tu'], { final: false }).pointer).toBe(5)
+  })
+
+  it('says how many heard words the words read used up', () => {
+    expect(advance(expected, 0, ['kahvila', 'on', 'täy'], { final: false }).consumed).toBe(2)
+    expect(advance(expected, 6, ['pöytä', 'si'], { final: false }).consumed).toBe(2)
   })
 
   it('reads a word heard without its clitic once the recogniser is sure', () => {
