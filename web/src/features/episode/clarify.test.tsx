@@ -2,7 +2,7 @@ import { screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { fetchAuthSession, getCurrentUser } from 'aws-amplify/auth'
 import { renderApp } from '@/test/app'
-import { continueMessageId, continueMinorResponse, historyMessageId, historyResponse, initializeResponse, mockStoryApi } from '@/test/episode-api'
+import { continueMessageId, continueMistakeResponse, historyMessageId, historyResponse, initializeResponse, mockStoryApi } from '@/test/episode-api'
 
 vi.mock('aws-amplify/auth', () => ({
   fetchAuthSession: vi.fn(),
@@ -121,7 +121,7 @@ describe('Clarifying a review', () => {
     await within(popup()).findByText('is partitive.', { exact: false })
     await user.keyboard('{Escape}')
 
-    advance.resolve(Response.json(continueMinorResponse))
+    advance.resolve(Response.json(continueMistakeResponse))
     expect(await screen.findByRole('article', { name: 'Scene 2' })).toBeInTheDocument()
     expect(askPill()).toHaveTextContent('1')
   })
@@ -193,7 +193,7 @@ describe('Clarifying a review', () => {
   })
 
   it('hides the control when the backend stored no message ID', async () => {
-    remock({ continue: () => Response.json({ session_id: initializeResponse.session_id, response_review: continueMinorResponse.response_review, message_id: null }) })
+    remock({ continue: () => Response.json({ session_id: initializeResponse.session_id, response_review: continueMistakeResponse.response_review, message_id: null }) })
     const user = userEvent.setup()
     await reviewedReply(user)
 

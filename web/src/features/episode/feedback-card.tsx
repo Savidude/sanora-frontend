@@ -33,12 +33,7 @@ export function ResponseBubble({ text, feedback, clarify }: { text: string; feed
       </p>
       <p
         lang="fi"
-        className={cn(
-          'max-w-full rounded-lg rounded-tr-sm px-4 py-3 text-body-lg font-semibold shadow-layer-1',
-          feedback?.result === 'incorrect'
-            ? 'border border-error-base/25 bg-error-container text-on-error-container'
-            : 'bg-text-headline text-on-primary',
-        )}
+        className="max-w-full rounded-lg rounded-tr-sm bg-text-headline px-4 py-3 text-body-lg font-semibold text-on-primary shadow-layer-1"
       >
         “{text}”
       </p>

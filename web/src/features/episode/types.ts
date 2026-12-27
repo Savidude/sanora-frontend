@@ -6,12 +6,11 @@
 
 export type TutorHint = { finnish: string; english: string }
 export type TutorCorrection = { finnish: string; english: string }
-export type TutorResponseResult = 'correct' | 'minor' | 'incorrect'
 
 export type TutorResponseReview = {
-  result: TutorResponseResult
   translation_en?: string | null
   feedback: string
+  /** What was wrong and how to fix it. `null` when the reply is correct. */
   error_details?: {
     user_mistake: string
     corrections: TutorCorrection[]
@@ -129,8 +128,8 @@ export type Correction = {
   english?: string
 }
 
-/** How the tutor rated the learner's reply. `minor` is understandable but has a small mistake. */
-export type FeedbackResult = TutorResponseResult
+/** Whether the learner's reply was correct, or has something to correct. */
+export type FeedbackResult = 'correct' | 'correction'
 
 export type Feedback = {
   result: FeedbackResult

@@ -36,8 +36,7 @@ function toProgress(response: TutorResponse, sessionId: string) {
 
 const HEADLINES: Record<Feedback['result'], string> = {
   correct: 'Great job!',
-  minor: 'Almost!',
-  incorrect: 'Not quite',
+  correction: 'Almost!',
 }
 
 /**
@@ -64,19 +63,19 @@ export function wrongWords(mistake: string, corrections: { finnish: string }[]) 
 
 export function toFeedback(review: TutorResponseReview): Feedback {
   const details = review.error_details
+  const result = details ? 'correction' : 'correct'
   return {
-    result: review.result,
-    ...splitFeedback(review.feedback, review.result),
+    result,
+    ...splitFeedback(review.feedback, result),
     translation: review.translation_en ?? undefined,
-    error:
-      details && review.result !== 'correct'
-        ? {
-            mistake: details.user_mistake,
-            wrongWords: wrongWords(details.user_mistake, details.corrections),
-            explanation: details.explanation,
-            corrections: details.corrections,
-          }
-        : undefined,
+    error: details
+      ? {
+          mistake: details.user_mistake,
+          wrongWords: wrongWords(details.user_mistake, details.corrections),
+          explanation: details.explanation,
+          corrections: details.corrections,
+        }
+      : undefined,
   }
 }
 

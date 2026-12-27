@@ -4,7 +4,7 @@ import { fetchAuthSession, getCurrentUser } from 'aws-amplify/auth'
 import type { MockInstance } from 'vitest'
 import { renderApp } from '@/test/app'
 import {
-  continueMinorResponse,
+  continueMistakeResponse,
   historyResponse,
   initializeResponse,
   mockStoryApi,
@@ -51,7 +51,7 @@ afterEach(() => {
 function mock(options: Parameters<typeof mockStoryApi>[1] = {}) {
   return mockStoryApi('2026-11-24', {
     initialize: () => Response.json({ ...initializeResponse, message_id: SCENE_1 }),
-    advance: () => Response.json({ ...continueMinorResponse, message_id: SCENE_2 }),
+    advance: () => Response.json({ ...continueMistakeResponse, message_id: SCENE_2 }),
     ...options,
   })
 }

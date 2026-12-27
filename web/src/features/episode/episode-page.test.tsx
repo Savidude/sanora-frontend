@@ -5,8 +5,8 @@ import { renderApp } from '@/test/app'
 import {
   annotatedResponse,
   continueCorrectResponse,
-  continueIncorrectResponse,
-  continueMinorResponse,
+  continueTwoCorrectionsResponse,
+  continueMistakeResponse,
   historyResponse,
   initializeResponse,
   mockStoryApi,
@@ -246,11 +246,11 @@ describe('EpisodePage', () => {
       }),
     )
     expect(screen.getByText('“Soudan lähemmäs saari”')).toBeInTheDocument()
-    expect(screen.getByText('Small fix')).toBeInTheDocument()
+    expect(screen.getByText('Has a correction')).toBeInTheDocument()
 
     const feedback = screen.getByRole('region', { name: 'Feedback' })
     expect(within(feedback).getByText('Good effort!')).toBeInTheDocument()
-    expect(within(feedback).getByText('Minor')).toBeInTheDocument()
+    expect(within(feedback).getByText('Correction', { selector: 'button span' })).toBeInTheDocument()
     expect(within(feedback).getByText('Your meaning is completely clear. Just check the case ending for the island.')).toBeInTheDocument()
     expect(within(feedback).getByText('saari', { selector: 'del' })).toBeInTheDocument()
     expect(within(feedback).getByText('Soudan lähemmäs saarta.')).toBeInTheDocument()
@@ -282,16 +282,16 @@ describe('EpisodePage', () => {
     expect(screen.getByText('I row closer to the island.')).toBeInTheDocument()
   })
 
-  it('explains an incorrect reply and lists the corrections', async () => {
+  it('explains a mistake and lists the corrections', async () => {
     const user = userEvent.setup()
     fetchMock.mockRestore()
-    fetchMock = mockStoryApi('2026-11-24', { turn: continueIncorrectResponse })
+    fetchMock = mockStoryApi('2026-11-24', { turn: continueTwoCorrectionsResponse })
     renderApp('/story/2026-11-24')
     await firstScene()
     await sendReply(user, 'Souda lähemmäs')
 
     const feedback = await screen.findByRole('region', { name: 'Feedback' })
-    expect(screen.getByText('Needs correction')).toBeInTheDocument()
+    expect(screen.getByText('Has a correction')).toBeInTheDocument()
     expect(within(feedback).getByText('Close!')).toBeInTheDocument()
     expect(within(feedback).getByText('Souda', { selector: 'del' })).toBeInTheDocument()
     expect(within(feedback).getByText('Possible corrections')).toBeInTheDocument()
@@ -304,7 +304,7 @@ describe('EpisodePage', () => {
     fetchMock = mockStoryApi('2026-11-24', {
       initialize: () => Response.json({ ...initializeResponse, current_story_state: 63 }),
       turn: {
-        ...continueMinorResponse,
+        ...continueMistakeResponse,
         message: 'Majakan valo syttyy, ja tarina päättyy. Kiitos!',
         hints: [],
         current_story_state: 63,
@@ -354,7 +354,7 @@ describe('EpisodePage turns (review, then story)', () => {
     expect(replyBox()).toBeDisabled()
     expect(callsTo('/chat/advance')[0][1]).toEqual(expect.objectContaining({ body: JSON.stringify({ session_id: initializeResponse.session_id }) }))
 
-    advance.resolve(Response.json({ ...continueMinorResponse, response_review: { result: 'correct', feedback: 'Repeated review!', translation_en: null, error_details: null } }))
+    advance.resolve(Response.json({ ...continueMistakeResponse, response_review: { feedback: 'Repeated review!', translation_en: null, error_details: null } }))
     expect(await screen.findByRole('article', { name: 'Scene 2' })).toBeInTheDocument()
     expect(screen.queryByText('Tutor is writing…')).not.toBeInTheDocument()
     expect(screen.getAllByRole('region', { name: 'Feedback' })).toHaveLength(1)
@@ -428,7 +428,7 @@ describe('EpisodePage turns (review, then story)', () => {
     let advanceCalls = 0
     fetchMock.mockRestore()
     fetchMock = mockStoryApi('2026-11-24', {
-      advance: () => (++advanceCalls <= 2 ? new Response('Boom', { status: 503 }) : Response.json(continueMinorResponse)),
+      advance: () => (++advanceCalls <= 2 ? new Response('Boom', { status: 503 }) : Response.json(continueMistakeResponse)),
     })
     const user = userEvent.setup()
     renderApp('/story/2026-11-24')

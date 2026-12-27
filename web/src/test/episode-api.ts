@@ -106,7 +106,6 @@ export const historyResponse: DailyHistoryResponse = {
         total_story_states: 25,
         story_complete: false,
         response_review: {
-          result: 'correct',
           translation_en: 'I take the message and read it.',
           feedback: 'Great! Your sentence is completely correct and natural.',
           error_details: null,
@@ -116,8 +115,8 @@ export const historyResponse: DailyHistoryResponse = {
   ],
 }
 
-/** A real tutor response (now from `advance`) to "Soudan lähemmäs saari", a reply with a minor mistake. */
-export const continueMinorResponse: DailyTutorResponse = {
+/** A real tutor response (now from `advance`) to "Soudan lähemmäs saari", a reply with a mistake. */
+export const continueMistakeResponse: DailyTutorResponse = {
   message:
     'Leo soutaa lähemmäs (closer) lasisaarta ja löytää ruostuneen (rusted) metallilaatikon rannalta, samalla kun majakanvartija (lighthouse guard) katsoo ylhäältä (from above). Avaatko laatikon nähdäksesi (to see), mitä sisällä on?',
   message_en:
@@ -132,7 +131,6 @@ export const continueMinorResponse: DailyTutorResponse = {
   total_story_states: 63,
   story_complete: false,
   response_review: {
-    result: 'minor',
     translation_en: null,
     feedback: 'Good effort! Your meaning is completely clear. Just check the case ending for the island.',
     error_details: {
@@ -146,19 +144,17 @@ export const continueMinorResponse: DailyTutorResponse = {
 }
 
 export const continueCorrectResponse: DailyTutorResponse = {
-  ...continueMinorResponse,
+  ...continueMistakeResponse,
   response_review: {
-    result: 'correct',
     translation_en: 'I row closer to the island.',
     feedback: 'Great job! Your sentence is completely correct and natural.',
     error_details: null,
   },
 }
 
-export const continueIncorrectResponse: DailyTutorResponse = {
-  ...continueMinorResponse,
+export const continueTwoCorrectionsResponse: DailyTutorResponse = {
+  ...continueMistakeResponse,
   response_review: {
-    result: 'incorrect',
     translation_en: null,
     feedback: 'Close! Remember to use the first-person verb form when talking about what you do.',
     error_details: {
@@ -196,7 +192,7 @@ export function narrationResponse(messageId: string, status: NarrationResponse['
 export function mockStoryApi(
   today: string,
   {
-    turn = continueMinorResponse,
+    turn = continueMistakeResponse,
     initialize = () => Response.json(initializeResponse),
     continue: continueChat = () => Response.json({ session_id: turn.session_id, response_review: turn.response_review, message_id: continueMessageId }),
     clarify = () => Response.json({ session_id: turn.session_id, answer: 'Because **saarta** is partitive.' }),

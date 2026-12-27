@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, Info, type LucideIcon } from 'lucide-react'
+import { CircleCheck, Info, type LucideIcon } from 'lucide-react'
 import type { Feedback } from './types'
 
 export type Tone = {
@@ -21,22 +21,13 @@ export const TONES: Record<Feedback['result'], Tone> = {
     text: 'text-success-base',
     icon: CircleCheck,
   },
-  minor: {
-    status: 'Small fix',
+  correction: {
+    status: 'Has a correction',
     statusClass: 'text-pending-text',
-    badge: 'Minor',
+    badge: 'Correction',
     card: 'border-pending-border bg-surface-pure',
     header: 'border-b border-pending-border/60 bg-pending-container',
     text: 'text-pending-text',
     icon: Info,
-  },
-  incorrect: {
-    status: 'Needs correction',
-    statusClass: 'text-error-base',
-    badge: 'Correction',
-    card: 'border-error-base/25 bg-surface-pure',
-    header: 'border-b border-error-base/10 bg-error-container/50',
-    text: 'text-error-base',
-    icon: CircleAlert,
   },
 }
