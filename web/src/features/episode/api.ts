@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
 import { ApiError, apiRequest } from '@/lib/api'
-import type { XpAward } from '@/features/xp/types'
+import type { ReadingAward, XpAward } from '@/features/xp/types'
 import { saveSession } from './saved-sessions'
 import type { AdvanceResult, ClarifyRequest, ClarifyResponse, DailyHistoryResponse, DailyReviewResponse, DailyTutorResponse, Episode, Feedback, NarrationResponse, StoryPrompt, TutorResponse, TutorResponseReview } from './types'
 
@@ -130,6 +130,7 @@ export function episodeFromHistory({ session_id, messages }: DailyHistoryRespons
       continue
     }
     const result = toAdvanceResult(entry.tutor_response, session_id, entry.message_id, entry.xp_earned)
+    result.next.readingXp = entry.reading_xp ?? undefined
     if (!episode) {
       const { feedback: _review, xpEarned: _xp, next, ...progress } = result
       episode = { ...progress, turns: [{ prompt: next }] }
@@ -145,9 +146,9 @@ export function episodeFromHistory({ session_id, messages }: DailyHistoryRespons
   return episode
 }
 
-/** The XP the story's replies have earned so far. */
+/** The XP the story has earned so far, from replies and from reading scenes aloud. */
 export function storyXp(episode: Episode) {
-  return episode.turns.reduce((sum, turn) => sum + (turn.response?.xpEarned ?? 0), 0)
+  return episode.turns.reduce((sum, turn) => sum + (turn.response?.xpEarned ?? 0) + (turn.prompt.readingXp ?? 0), 0)
 }
 
 export const episodeKey = (date: string, sessionId?: string) => ['episode', date, sessionId ?? 'new'] as const
@@ -266,4 +267,35 @@ export function applyAdvance(episode: Episode, { feedback, xpEarned, next, ...pr
 export function fetchNarration(sessionId: string, messageId: string, signal?: AbortSignal) {
   const query = new URLSearchParams({ session_id: sessionId, message_id: messageId })
   return apiRequest<NarrationResponse>(`api/v1/daily/chat/audio?${query}`, { signal })
+}
+
+/**
+ * `POST /api/v1/daily/chat/read-aloud`: awards XP for a scene read aloud to its
+ * end. Tried once more if it fails, unless the backend refused it: it never pays
+ * twice for the same reading.
+ */
+export async function recordReading(sessionId: string, messageId: string, wordsRead: number): Promise<ReadingAward> {
+  const send = () =>
+    apiRequest<ReadingAward>('api/v1/daily/chat/read-aloud', {
+      method: 'POST',
+      body: { session_id: sessionId, message_id: messageId, words_read: wordsRead },
+    })
+  try {
+    return await send()
+  } catch (error) {
+    if (error instanceof ApiError && error.status != null && error.status < 500) throw error
+    return send()
+  }
+}
+
+/** The XP that reading a scene aloud has earned, as far as the app knows. */
+export const readingXpOf = (episode: Episode | undefined, messageId: string) =>
+  episode?.turns.find(({ prompt }) => prompt.messageId === messageId)?.prompt.readingXp ?? 0
+
+/** The episode once reading a scene aloud has earned `readingXp` in all. */
+export function applyReading(episode: Episode, messageId: string, readingXp: number): Episode {
+  return {
+    ...episode,
+    turns: episode.turns.map((turn) => (turn.prompt.messageId === messageId ? { ...turn, prompt: { ...turn.prompt, readingXp } } : turn)),
+  }
 }

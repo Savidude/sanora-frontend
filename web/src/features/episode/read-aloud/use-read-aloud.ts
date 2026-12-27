@@ -193,13 +193,19 @@ const ERRORS: Record<string, ReadAloudError> = {
  * Reading a scene aloud: the learner reads, the browser's speech recogniser
  * listens, and the words read are tracked (see `matcher.ts`). One scene is read
  * at a time. The view is kept after the reading ends, so the words stay
- * highlighted, until the next turn arrives.
+ * highlighted, until the next turn arrives. `onFinish` is told when a scene has
+ * been read to its end, and how many of its words were read rather than skipped.
  */
-export function useReadAloud(turnCount: number) {
+export function useReadAloud(turnCount: number, onFinish?: (key: string, wordsRead: number) => void) {
   const supported = recognitionConstructor() !== undefined
   const [state, setState] = useState<{ key: string; view: ReadAloudView }>()
   const stateRef = useRef(state)
   const session = useRef<Session | null>(null)
+  // The recogniser's events outlive the render they were set up in.
+  const onFinishRef = useRef(onFinish)
+  useEffect(() => {
+    onFinishRef.current = onFinish
+  })
 
   const publish = useCallback((next: typeof state) => {
     stateRef.current = next
@@ -229,6 +235,7 @@ export function useReadAloud(turnCount: number) {
     (current: Session) => {
       teardown()
       update({ phase: 'done', read: current.expected.length, attempts: [], stuck: false, skipped: current.skipped, notice: undefined })
+      onFinishRef.current?.(current.key, current.expected.length - new Set(current.skipped).size)
     },
     [teardown, update],
   )
@@ -511,6 +518,8 @@ export function useReadAloud(turnCount: number) {
     supported,
     /** One scene's reading, by the key it was started with. */
     of: (key: string): ReadAloudView => (state?.key === key ? state.view : IDLE),
+    /** Whether the message that a scene was read is on screen right now, for callers that waited for something. */
+    isShowingDone: (key: string) => stateRef.current?.key === key && stateRef.current.view.phase === 'done',
     /** The scene that is being read, or has just been, and the message or controls to show for it. */
     active: state && state.view.phase !== 'idle' ? state.view : undefined,
     toggle,

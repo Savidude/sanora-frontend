@@ -194,7 +194,7 @@ describe('XP at the end of a story', () => {
       messages: [
         scene,
         reply,
-        { ...last, xp_earned: 8 },
+        { ...last, xp_earned: 8, reading_xp: 6 },
         reply,
         { ...last, xp_earned: 5, tutor_response: { ...last.tutor_response, story_complete: true } },
       ],
@@ -202,7 +202,7 @@ describe('XP at the end of a story', () => {
     mockStoryApi('2026-11-24', { xp: () => Response.json(LEVEL_4), history: () => Response.json(history) })
     renderApp(`/story/2026-11-16?session=${history.session_id}`)
 
-    expect(await screen.findByText('+13 XP')).toBeInTheDocument()
+    expect(await screen.findByText('+19 XP')).toBeInTheDocument()
     expect(screen.queryByRole('progressbar', { name: /Progress to level/ })).not.toBeInTheDocument()
   })
 

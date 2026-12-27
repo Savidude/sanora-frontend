@@ -98,7 +98,8 @@ export type HistoryMessage =
   | { role: 'user'; created_at: string; message_id?: string | null; message: string }
   // `message_id` is missing or null on sessions from before narration existed.
   // `xp_earned` is what the learner's message before it earned; missing or null from before XP existed.
-  | { role: 'tutor'; created_at: string; message_id?: string | null; tutor_response: TutorResponse; xp_earned?: number | null }
+  // `reading_xp` is what reading this message aloud has earned; missing or null if nothing.
+  | { role: 'tutor'; created_at: string; message_id?: string | null; tutor_response: TutorResponse; xp_earned?: number | null; reading_xp?: number | null }
 
 /** Response of `GET /api/v1/daily/chat/history?session_id=…`: the session's messages, oldest first. */
 export type DailyHistoryResponse = {
@@ -126,6 +127,8 @@ export type StoryPrompt = {
   hints: Hint[]
   /** Handle for the scene's narration. Missing if the backend didn't give one, so it can't be listened to. */
   messageId?: string
+  /** The XP that reading the scene aloud has earned. Missing if none. */
+  readingXp?: number
 }
 
 export type Correction = {

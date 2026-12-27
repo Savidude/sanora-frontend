@@ -154,6 +154,19 @@
   /* A level-up: the ring fills, then its number pops in. */
   --animate-ring-fill: ring-fill 800ms ease-out;
   --animate-ring-pop: ring-pop 1100ms ease-out;
+  /* XP joining the "Nicely read!" message. */
+  --animate-xp-pop: xp-pop 300ms ease-out;
+
+  @keyframes xp-pop {
+    0% {
+      opacity: 0;
+      transform: scale(0.6);
+    }
+    70% {
+      opacity: 1;
+      transform: scale(1.12);
+    }
+  }
 
   @keyframes toast {
     0% {

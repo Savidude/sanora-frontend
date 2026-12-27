@@ -12,7 +12,7 @@ import type { XpAward } from '@/features/xp/types'
 import { XpToast, type XpToastContent } from '@/features/xp/xp-toast'
 import { useKeyboardInset } from '@/lib/use-keyboard-inset'
 import { cn } from '@/lib/utils'
-import { episodeKey, episodeQuery, storyXp } from './api'
+import { applyReading, episodeKey, episodeQuery, readingXpOf, recordReading, storyXp } from './api'
 import { ClarifySheet } from './clarify-sheet'
 import { ResponseBubble, type ClarifyControl } from './feedback-card'
 import { PromptCard, type NarrationControl, type ReadAloudControl } from './prompt-card'
@@ -61,8 +61,10 @@ export function EpisodePage() {
     noteLevelBefore(award)
     void showAward(queryClient, award)
     // Nothing earned isn't explained by the backend (a repeat, off topic, too many mistakes), so it isn't mentioned.
-    if (award.earned > 0) setXpToast((last) => ({ id: (last?.id ?? 0) + 1, earned: award.earned }))
+    if (award.earned > 0) showXpToast(award.earned)
   }
+
+  const showXpToast = (earned: number) => setXpToast((last) => ({ id: (last?.id ?? 0) + 1, earned }))
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -83,7 +85,30 @@ export function EpisodePage() {
   const clarifiedResponse = clarifiedIndex >= 0 ? data?.turns[clarifiedIndex].response : undefined
 
   // Reading scenes aloud: the first time, a word about the microphone comes first.
-  const readAloud = useReadAloud(data?.turns.length ?? 0)
+  const readAloud = useReadAloud(data?.turns.length ?? 0, (key, wordsRead) => void awardReading(key, wordsRead))
+  const [readingXp, setReadingXp] = useState<number>()
+
+  /** Has a scene that was read to its end awarded. The reading itself went well, so a failure isn't mentioned. */
+  async function awardReading(key: string, wordsRead: number) {
+    setReadingXp(undefined)
+    const messageId = data?.turns.find((_, i) => sceneKey(i) === key)?.prompt.messageId
+    if (!data || !messageId) return
+    try {
+      const award = await recordReading(data.sessionId, messageId, wordsRead)
+      const cacheKey = episodeKey(date, session)
+      // Not `award.earned`, which is 0 if a first try did work but its answer was lost.
+      const earned = award.scene_xp - readingXpOf(queryClient.getQueryData<Episode>(cacheKey), messageId)
+      queryClient.setQueryData<Episode>(cacheKey, (current) => current && applyReading(current, messageId, award.scene_xp))
+      noteLevelBefore(award)
+      void showAward(queryClient, award)
+      if (earned <= 0) return
+      // "Nicely read!" shows it, or the usual toast if that has gone.
+      if (readAloud.isShowingDone(key)) setReadingXp(earned)
+      else showXpToast(earned)
+    } catch {
+      // No XP this time; reading the scene again can still earn it.
+    }
+  }
 
   // Listening to scenes: one plays at a time, and a new turn stops it.
   const narration = useNarration(data?.sessionId, data?.turns.length ?? 0)
@@ -189,7 +214,7 @@ export function EpisodePage() {
         onClose={() => setIntro(undefined)}
       />
 
-      {readAloud.active && <ReadAloudDock view={readAloud.active} onStop={readAloud.stop} onSkip={readAloud.skip} onRetry={readAloud.retry} />}
+      {readAloud.active && <ReadAloudDock view={readAloud.active} earned={readingXp} onStop={readAloud.stop} onSkip={readAloud.skip} onRetry={readAloud.retry} />}
 
       {data && !data.complete && !readAloud.active && (
         <ReplyDock
@@ -258,6 +283,9 @@ function EpisodeHeader({ date, title, episode }: { date: string; title?: string;
   )
 }
 
+/** What identifies the scene of the episode's turn `index` while it is read aloud. */
+const sceneKey = (index: number) => `scene-${index + 1}`
+
 type ConversationProps = {
   episode: Episode
   /** The learner has replied on this visit. */
@@ -315,7 +343,7 @@ function Conversation({ episode, justPlayed, prologue, turn, advanceError, onRet
                 active={isOpen}
                 ending={isEnding}
                 narration={turn.prompt.messageId ? narration(turn.prompt.messageId) : undefined}
-                readAloud={readAloud(`scene-${number}`, isOpen)}
+                readAloud={readAloud(sceneKey(i), isOpen)}
               />
             </div>
             {turn.response && (

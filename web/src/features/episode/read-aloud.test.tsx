@@ -532,3 +532,87 @@ describe('The first time', () => {
     expect(localStorage.getItem('sanora.read-aloud.tip')).toBe('1')
   })
 })
+
+describe('XP for reading aloud', () => {
+  const award = (earned: number, scene_xp = earned) => ({
+    earned,
+    scene_xp,
+    total: 100 + scene_xp,
+    level: { number: 2, xp_into_level: 50 + scene_xp, xp_for_next_level: 100 },
+    leveled_up: false,
+  })
+  const mockReadAloud = (readAloud: (body: unknown) => Response | Promise<Response>) => {
+    const handler = vi.fn(readAloud)
+    mockStoryApi('2026-11-24', {
+      initialize: () => Response.json({ ...initializeResponse, message: SCENE, annotations: [], message_id: 'scene-one' }),
+      readAloud: handler,
+    })
+    return handler
+  }
+  const wholeScene = 'kahvila on täynnä ihmisiä tarjoilija tulee pöytäsi luo mitä haluat juoda'
+
+  it('sends the words read once the scene is finished, and shows what they earned', async () => {
+    const readAloud = mockReadAloud(() => Response.json(award(2)))
+    await startReading()
+    recognition().hear('kahvila on täynnä')
+    expect(readAloud).not.toHaveBeenCalled()
+
+    recognition().hear(wholeScene, true)
+    expect(screen.getByText('Nicely read!')).toBeInTheDocument()
+    expect(await screen.findByText('+2 XP')).toBeInTheDocument()
+    expect(readAloud.mock.calls).toEqual([[{ session_id: initializeResponse.session_id, message_id: 'scene-one', words_read: 11 }]])
+  })
+
+  it('leaves skipped words out, and shows only the improvement when the scene is read again', async () => {
+    const awards = [award(1, 1), award(1, 2), award(0, 2)]
+    const readAloud = mockReadAloud(() => Response.json(awards.shift()))
+    const user = await startReading()
+    await user.click(screen.getByRole('button', { name: 'Skip word' }))
+    recognition().hear(wholeScene.replace('kahvila ', ''), true)
+    expect(await screen.findByText('+1 XP')).toBeInTheDocument()
+    expect(readAloud).toHaveBeenLastCalledWith(expect.objectContaining({ words_read: 10 }))
+
+    await user.click(micButton())
+    recognition().hear(wholeScene, true)
+    expect(await screen.findByText('+1 XP')).toBeInTheDocument()
+    expect(readAloud).toHaveBeenLastCalledWith(expect.objectContaining({ words_read: 11 }))
+
+    await user.click(micButton())
+    recognition().hear(wholeScene, true)
+    await vi.waitFor(() => expect(readAloud).toHaveBeenCalledTimes(3))
+    expect(screen.getByText('Nicely read!')).toBeInTheDocument()
+    expect(screen.queryByText(/XP$/)).not.toBeInTheDocument()
+  })
+
+  it('tries once more after a failure, and shows XP whose first answer was lost', async () => {
+    let calls = 0
+    mockReadAloud(() => (++calls === 1 ? new Response('', { status: 503 }) : Response.json(award(0, 2))))
+    await startReading()
+    recognition().hear(wholeScene, true)
+
+    expect(await screen.findByText('+2 XP')).toBeInTheDocument()
+    expect(calls).toBe(2)
+  })
+
+  it('says nothing of a failure', async () => {
+    const readAloud = mockReadAloud(() => new Response('', { status: 503 }))
+    await startReading()
+    recognition().hear(wholeScene, true)
+
+    await vi.waitFor(() => expect(readAloud).toHaveBeenCalledTimes(2))
+    expect(screen.getByText('Nicely read!')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('uses the toast over the reply box when the answer comes after the message has gone', async () => {
+    let answer!: (response: Response) => void
+    mockReadAloud(() => new Promise<Response>((resolve) => (answer = resolve)))
+    await startReading()
+    recognition().hear(wholeScene, true)
+    await vi.waitFor(() => expect(replyBox()).toBeInTheDocument(), { timeout: TOAST_MS + 1000 })
+    expect(screen.queryByText('Nicely read!')).not.toBeInTheDocument()
+
+    answer(Response.json(award(2)))
+    expect(await screen.findByText('+2 XP')).toBeInTheDocument()
+  }, 10_000)
+})

@@ -6,6 +6,8 @@ import { TOAST_MS, type ReadAloudError, type ReadAloudView } from './use-read-al
 
 type ReadAloudDockProps = {
   view: ReadAloudView
+  /** What the reading that just ended earned, once known. */
+  earned?: number
   onStop: () => void
   onSkip: () => void
   /** Try listening again, after it couldn't start. */
@@ -17,12 +19,12 @@ type ReadAloudDockProps = {
  * listened for, what was heard, and the way to stop. When the last word is
  * read it turns into a message that goes by itself.
  */
-export function ReadAloudDock({ view, onStop, onSkip, onRetry }: ReadAloudDockProps) {
+export function ReadAloudDock({ view, earned = 0, onStop, onSkip, onRetry }: ReadAloudDockProps) {
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-30 bg-linear-to-t from-surface-pure via-surface-pure/95 to-surface-pure/0 px-3 pt-6 pb-[calc(0.625rem+env(safe-area-inset-bottom))]">
       <div className="pointer-events-auto mx-auto max-w-xl">
         {view.phase === 'done' ? (
-          <FinishedMessage view={view} />
+          <FinishedMessage view={view} earned={earned} />
         ) : view.phase === 'blocked' ? (
           <Blocked error={view.error} onRetry={onRetry} />
         ) : (
@@ -166,7 +168,7 @@ function Blocked({ error = 'denied', onRetry }: { error?: ReadAloudError; onRetr
   )
 }
 
-function FinishedMessage({ view }: { view: ReadAloudView }) {
+function FinishedMessage({ view, earned }: { view: ReadAloudView; earned: number }) {
   const skipped = view.skipped.length
   return (
     <section
@@ -182,6 +184,7 @@ function FinishedMessage({ view }: { view: ReadAloudView }) {
           You read {view.words.length - skipped} of {view.words.length} words{skipped > 0 && ` · ${skipped} skipped`}
         </p>
       </div>
+      {earned > 0 && <p className="shrink-0 text-headline-md font-extrabold whitespace-nowrap text-success-text motion-safe:animate-xp-pop">+{earned} XP</p>}
       {/* Runs down as the message goes. */}
       <span aria-hidden className="absolute inset-x-0 bottom-0 h-[3px] bg-success-base/25">
         <span className="block h-full w-full origin-left bg-success-base motion-safe:animate-drain" style={{ animationDuration: `${TOAST_MS}ms` }} />

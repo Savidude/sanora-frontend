@@ -71,6 +71,7 @@ function LevelSheet({ xp: { total, level }, open, onOpenChange }: { xp: XpTotal;
 const WAYS_TO_EARN = [
   { title: 'Longer replies', detail: 'Up to 12 different words in a message count.' },
   { title: 'Fewer mistakes', detail: 'A correct message earns 2 XP a word. Mistakes lower it.' },
+  { title: 'Reading aloud', detail: 'Read a scene to the end for 1 XP per 4 words, up to 10.' },
   { title: 'Replays', detail: 'A story earns XP again when you answer it differently.' },
 ]
 
