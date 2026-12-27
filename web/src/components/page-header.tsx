@@ -7,7 +7,7 @@ export function PageHeader({ title, leading, actions }: { title: string; leading
       <div className="mx-auto flex h-16 max-w-2xl items-center justify-between gap-space-sm px-gutter-mobile">
         <div className="flex min-w-0 items-center gap-space-sm">
           {leading}
-          <h1 className="truncate text-headline-md tracking-tight text-text-headline">{title}</h1>
+          <h1 className="truncate text-story-narrative font-semibold tracking-tight text-text-headline">{title}</h1>
         </div>
         {actions && <div className="flex shrink-0 items-center gap-space-xs">{actions}</div>}
       </div>

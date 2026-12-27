@@ -1,3 +1,5 @@
+import type { XpAward } from '@/features/xp/types'
+
 /**
  * Shapes for the story play-through. The `Tutor*` / `Daily*` types mirror the
  * messaging API (see `samples/openapi.json`); the rest are what the screen
@@ -46,6 +48,8 @@ export type DailyTutorResponse = {
   session_id: string
   /** The stored tutor message, the handle for its narration (`audio`). `null` or missing if the backend couldn't store it. */
   message_id?: string | null
+  /** What the reply this responds to earned. `null` or missing on `initialize`, or if awarding it failed. */
+  xp?: XpAward | null
 }
 
 /** Response of `POST /api/v1/daily/chat/continue`: only the review of the learner's reply. */
@@ -85,15 +89,16 @@ export type NarrationResponse = {
   expires_at?: string | null
 }
 
-/** A tutor response as stored in the session's history (no `session_id` or `message_id` of its own). */
-export type TutorResponse = Omit<DailyTutorResponse, 'session_id' | 'message_id'>
+/** A tutor response as stored in the session's history (no `session_id`, `message_id` or `xp` of its own). */
+export type TutorResponse = Omit<DailyTutorResponse, 'session_id' | 'message_id' | 'xp'>
 
 /** One entry of a session's history: something the learner sent, or the tutor's answer. */
 export type HistoryMessage =
   // `message_id` is missing or null on sessions from before clarifying existed.
   | { role: 'user'; created_at: string; message_id?: string | null; message: string }
   // `message_id` is missing or null on sessions from before narration existed.
-  | { role: 'tutor'; created_at: string; message_id?: string | null; tutor_response: TutorResponse }
+  // `xp_earned` is what the learner's message before it earned; missing or null from before XP existed.
+  | { role: 'tutor'; created_at: string; message_id?: string | null; tutor_response: TutorResponse; xp_earned?: number | null }
 
 /** Response of `GET /api/v1/daily/chat/history?session_id=…`: the session's messages, oldest first. */
 export type DailyHistoryResponse = {
@@ -159,6 +164,8 @@ export type Turn = {
     messageId?: string | null
     /** Missing if the tutor didn't review this reply. */
     feedback?: Feedback
+    /** The XP it earned. Missing until the story has gone on, or if it isn't known. */
+    xpEarned?: number
   }
 }
 
@@ -177,6 +184,8 @@ export type Episode = {
 export type AdvanceResult = Omit<Episode, 'turns'> & {
   /** The answered turn's review, repeated. Only used if the turn has none yet. */
   feedback?: Feedback
+  /** The XP the answered turn earned, if known. */
+  xpEarned?: number
   /** The tutor's next message: the next prompt, or the ending once the story is complete. */
   next: StoryPrompt
 }

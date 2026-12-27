@@ -1,3 +1,4 @@
+import { useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
 import { LogOut, UserRound } from 'lucide-react'
 import { useState } from 'react'
@@ -10,10 +11,13 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { forgetSavedSessions } from '@/features/episode/saved-sessions'
+import { forgetXp } from '@/features/xp/api'
+import { forgetCelebratedLevel } from '@/features/xp/level-up'
 import { signOut } from '@/lib/auth'
 
 export function AccountMenu({ name }: { name: string }) {
   const router = useRouter()
+  const queryClient = useQueryClient()
   const [signingOut, setSigningOut] = useState(false)
 
   async function handleSignOut() {
@@ -23,6 +27,9 @@ export function AccountMenu({ name }: { name: string }) {
       await signOut()
     } finally {
       await router.navigate({ to: '/sign-in' })
+      // Once the calendar is gone, so it doesn't note this learner's level again.
+      forgetXp(queryClient)
+      forgetCelebratedLevel()
     }
   }
 

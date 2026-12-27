@@ -5,9 +5,14 @@ import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type 
 import { Button } from '@/components/ui/button'
 import { calendarQuery } from '@/features/calendar/api'
 import { formatLongDate } from '@/features/calendar/dates'
+import { showAward } from '@/features/xp/api'
+import { noteLevelBefore } from '@/features/xp/level-up'
+import { StoryXp } from '@/features/xp/story-xp'
+import type { XpAward } from '@/features/xp/types'
+import { XpToast, type XpToastContent } from '@/features/xp/xp-toast'
 import { useKeyboardInset } from '@/lib/use-keyboard-inset'
 import { cn } from '@/lib/utils'
-import { episodeKey, episodeQuery } from './api'
+import { episodeKey, episodeQuery, storyXp } from './api'
 import { ClarifySheet } from './clarify-sheet'
 import { ResponseBubble, type ClarifyControl } from './feedback-card'
 import { PromptCard, type NarrationControl, type ReadAloudControl } from './prompt-card'
@@ -46,13 +51,25 @@ export function EpisodePage() {
 
   const [draft, setDraft] = useState('')
   // A reply that wasn't processed goes back in the box; it's never resent for the learner.
-  const turn = useTurn({ date, session, episode: data, onReplyReturned: (reply) => setDraft((current) => current || reply) })
+  const turn = useTurn({ date, session, episode: data, onReplyReturned: (reply) => setDraft((current) => current || reply), onAward })
+
+  const [xpToast, setXpToast] = useState<XpToastContent>()
+  // The learner has replied on this visit, rather than only opening a story played before.
+  const [played, setPlayed] = useState(false)
+
+  function onAward(award: XpAward) {
+    noteLevelBefore(award)
+    void showAward(queryClient, award)
+    // Nothing earned isn't explained by the backend (a repeat, off topic, too many mistakes), so it isn't mentioned.
+    if (award.earned > 0) setXpToast((last) => ({ id: (last?.id ?? 0) + 1, earned: award.earned }))
+  }
 
   function submit(event: FormEvent) {
     event.preventDefault()
     const text = draft.trim()
     if (!text || turn.busy) return
     setDraft('')
+    setPlayed(true)
     void turn.send(text)
   }
 
@@ -140,6 +157,7 @@ export function EpisodePage() {
         ) : (
           <Conversation
             episode={episode.data}
+            justPlayed={played}
             prologue={story?.scenario}
             turn={turn.turn}
             advanceError={turn.advanceError}
@@ -182,6 +200,8 @@ export function EpisodePage() {
           sending={turn.turn.step === 'reviewing'}
           error={turn.sendError}
           keyboardOpen={keyboardInset > 0}
+          xpToast={xpToast}
+          onXpToastDone={() => setXpToast(undefined)}
         />
       )}
     </div>
@@ -240,6 +260,8 @@ function EpisodeHeader({ date, title, episode }: { date: string; title?: string;
 
 type ConversationProps = {
   episode: Episode
+  /** The learner has replied on this visit. */
+  justPlayed: boolean
   prologue?: string
   turn: TurnStep
   /** The story couldn't go on after the last reply. */
@@ -255,7 +277,7 @@ type ConversationProps = {
   readAloud: (key: string, offerTip: boolean) => ReadAloudControl | undefined
 }
 
-function Conversation({ episode, prologue, turn, advanceError, onRetryAdvance, clarifications, onClarify, narration, readAloud }: ConversationProps) {
+function Conversation({ episode, justPlayed, prologue, turn, advanceError, onRetryAdvance, clarifications, onClarify, narration, readAloud }: ConversationProps) {
   const pendingReply = turn.step === 'reviewing' ? turn.reply : undefined
   const latestReviewRef = useRef<HTMLDivElement>(null)
   const typingRef = useRef<HTMLDivElement>(null)
@@ -331,7 +353,7 @@ function Conversation({ episode, prologue, turn, advanceError, onRetryAdvance, c
         </section>
       )}
 
-      {episode.complete && <StoryComplete turns={episode.totalTurns} />}
+      {episode.complete && <StoryComplete turns={episode.totalTurns} xpEarned={storyXp(episode)} justPlayed={justPlayed} />}
     </>
   )
 }
@@ -397,7 +419,7 @@ function TypingIndicator({ label }: { label: string }) {
   )
 }
 
-function StoryComplete({ turns }: { turns: number }) {
+function StoryComplete({ turns, xpEarned, justPlayed }: { turns: number; xpEarned: number; justPlayed: boolean }) {
   return (
     <section className="flex flex-col items-center gap-space-sm rounded-lg border border-container-blue-soft bg-surface-pure p-space-lg text-center shadow-layer-2">
       <span className="flex size-11 items-center justify-center rounded-full bg-container-blue-subtle text-primary">
@@ -405,6 +427,7 @@ function StoryComplete({ turns }: { turns: number }) {
       </span>
       <h2 className="text-headline-md text-text-headline">Story complete</h2>
       <p className="text-body-md text-text-muted">You finished all {turns} turns. Hienoa työtä!</p>
+      <StoryXp earned={xpEarned} justPlayed={justPlayed} />
       <Button asChild className="mt-space-xs w-full shadow-layer-2">
         <Link to="/">
           <ArrowLeft className="size-4.5" aria-hidden />
@@ -448,9 +471,12 @@ type ReplyDockProps = {
   error?: string
   /** The keyboard covers the home indicator, so the safe-area padding isn't needed. */
   keyboardOpen: boolean
+  /** What the last reply earned, while it is being shown. */
+  xpToast?: XpToastContent
+  onXpToastDone: () => void
 }
 
-function ReplyDock({ draft, onDraftChange, onSubmit, busy, sending, error, keyboardOpen }: ReplyDockProps) {
+function ReplyDock({ draft, onDraftChange, onSubmit, busy, sending, error, keyboardOpen, xpToast, onXpToastDone }: ReplyDockProps) {
   return (
     <div
       className={cn(
@@ -458,7 +484,8 @@ function ReplyDock({ draft, onDraftChange, onSubmit, busy, sending, error, keybo
         keyboardOpen ? 'pb-2' : 'pb-[calc(0.625rem+env(safe-area-inset-bottom))]',
       )}
     >
-      <div className="pointer-events-auto mx-auto flex max-w-xl flex-col gap-space-sm">
+      <div className="pointer-events-auto relative mx-auto flex max-w-xl flex-col gap-space-sm">
+        <XpToast toast={xpToast} onDone={onXpToastDone} />
         {error && (
           <p role="alert" className="flex items-center gap-1.5 rounded-md border border-error-base/20 bg-error-container px-3 py-2 text-label-md text-on-error-container">
             <CircleAlert className="size-4 shrink-0 text-error-base" aria-hidden />

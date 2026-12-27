@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { advanceEpisode, applyAdvance, applyReview, awaitingStory, episodeKey, isConflict, resumeEpisode, reviewReply } from './api'
+import type { XpAward } from '@/features/xp/types'
 import type { Episode } from './types'
 
 /**
@@ -29,6 +30,7 @@ export function useTurn({
   session,
   episode,
   onReplyReturned,
+  onAward,
 }: {
   date: string
   /** The session in the URL, which keys the cached episode. */
@@ -36,6 +38,8 @@ export function useTurn({
   episode: Episode | undefined
   /** A reply that wasn't processed, to put back in the box. */
   onReplyReturned: (reply: string) => void
+  /** What a reply earned, once the story has gone on after it. */
+  onAward: (award: XpAward) => void
 }) {
   const queryClient = useQueryClient()
   const [turn, setTurn] = useState<TurnStep>({ step: 'idle' })
@@ -62,8 +66,9 @@ export function useTurn({
     setAdvanceError(undefined)
     for (let attempt = 1; ; attempt++) {
       try {
-        const result = await advanceEpisode(sessionId)
+        const { result, award } = await advanceEpisode(sessionId)
         update((current) => applyAdvance(current, result))
+        if (award) onAward(award)
         return
       } catch (error) {
         if (isConflict(error)) return reload(sessionId)
@@ -105,8 +110,9 @@ export function useTurn({
         }
         // The review may have worked and only its response got lost: if so, the story can go on.
         try {
-          const result = await advanceEpisode(sessionId)
+          const { result, award } = await advanceEpisode(sessionId)
           update((current) => applyAdvance(applyReview(current, reply), result))
+          if (award) onAward(award)
         } catch {
           returnReply(reply, `Couldn't get the tutor's answer. ${message(error)} Your reply is back in the box to send again.`)
         }

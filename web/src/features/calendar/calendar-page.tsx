@@ -6,6 +6,10 @@ import { AccountMenu } from '@/components/account-menu'
 import { PageHeader } from '@/components/page-header'
 import { Button } from '@/components/ui/button'
 import { savedSession } from '@/features/episode/saved-sessions'
+import { xpQuery } from '@/features/xp/api'
+import { LevelIndicator } from '@/features/xp/level-indicator'
+import { useLevelUp } from '@/features/xp/level-up'
+import { LevelUpPopup } from '@/features/xp/level-up-popup'
 import { StoryPreviewSheet } from '@/features/story-preview/story-preview-sheet'
 import { calendarQuery } from './api'
 import { CatchUpList } from './catch-up-list'
@@ -45,6 +49,9 @@ export function CalendarPage() {
   const [previewStory, setPreviewStory] = useState<CalendarStory>()
 
   const calendar = useQuery(calendarQuery(month))
+  // The calendar works without it: if XP can't be loaded, the level just isn't shown.
+  const xp = useQuery(xpQuery()).data
+  const { leveledUp, celebrate } = useLevelUp(xp?.level.number)
   const stories = calendar.data ?? NO_STORIES
   const storiesByDate = useMemo(() => new Map(stories.map((story) => [story.date, story])), [stories])
   const [selection, setSelection] = useState<{ month: MonthKey; date: string | null }>()
@@ -86,12 +93,17 @@ export function CalendarPage() {
             type="button"
             aria-label="Open navigation menu"
             aria-disabled="true"
-            className="flex size-11 cursor-default items-center justify-center rounded text-text-headline outline-none focus-visible:ring-3 focus-visible:ring-primary-container/30"
+            className="-ml-2.5 flex size-11 shrink-0 cursor-default items-center justify-center rounded text-text-headline outline-none focus-visible:ring-3 focus-visible:ring-primary-container/30"
           >
             <Menu className="size-6" aria-hidden />
           </button>
         }
-        actions={<AccountMenu name={user.signInDetails?.loginId ?? user.username} />}
+        actions={
+          <>
+            {xp && <LevelIndicator xp={xp} />}
+            <AccountMenu name={user.signInDetails?.loginId ?? user.username} />
+          </>
+        }
       />
       <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col gap-space-md px-gutter-mobile pt-[calc(4rem+env(safe-area-inset-top))] pb-[calc(2rem+env(safe-area-inset-bottom))]">
         <MonthCalendar
@@ -144,6 +156,7 @@ export function CalendarPage() {
         <CatchUpList stories={catchUp} onResume={openStory} onViewAll={viewAllCatchUp} />
       </main>
       <StoryPreviewSheet story={previewStory} onClose={() => setPreviewStory(undefined)} onPlay={playStory} onReview={reviewStory} onRestart={restartStory} />
+      {xp && leveledUp && <LevelUpPopup level={xp.level} onClose={() => celebrate(xp.level.number)} />}
     </div>
   )
 }

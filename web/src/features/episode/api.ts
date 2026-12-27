@@ -1,5 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
 import { ApiError, apiRequest } from '@/lib/api'
+import type { XpAward } from '@/features/xp/types'
 import { saveSession } from './saved-sessions'
 import type { AdvanceResult, ClarifyRequest, ClarifyResponse, DailyHistoryResponse, DailyReviewResponse, DailyTutorResponse, Episode, Feedback, NarrationResponse, StoryPrompt, TutorResponse, TutorResponseReview } from './types'
 
@@ -109,7 +110,7 @@ export async function resumeEpisode(sessionId: string, signal?: AbortSignal): Pr
   const episode = await fetchHistory(sessionId, signal)
   if (!awaitingStory(episode)) return episode
   try {
-    return applyAdvance(episode, await advanceEpisode(sessionId, signal))
+    return applyAdvance(episode, (await advanceEpisode(sessionId, signal)).result)
   } catch (error) {
     if (signal?.aborted) throw error
     return episode
@@ -128,20 +129,25 @@ export function episodeFromHistory({ session_id, messages }: DailyHistoryRespons
       if (episode && !episode.complete) episode = applyReview(episode, entry.message, undefined, entry.message_id)
       continue
     }
-    const result = toAdvanceResult(entry.tutor_response, session_id, entry.message_id)
+    const result = toAdvanceResult(entry.tutor_response, session_id, entry.message_id, entry.xp_earned)
     if (!episode) {
-      const { feedback: _review, next, ...progress } = result
+      const { feedback: _review, xpEarned: _xp, next, ...progress } = result
       episode = { ...progress, turns: [{ prompt: next }] }
     } else if (awaitingStory(episode)) {
       episode = applyAdvance(episode, result)
     } else {
       // Two tutor messages in a row: keep the later one as the open turn.
-      const { feedback: _review, next, ...progress } = result
+      const { feedback: _review, xpEarned: _xp, next, ...progress } = result
       episode = { ...episode, ...progress, turns: [...episode.turns.slice(0, -1), { prompt: next }] }
     }
   }
   if (!episode) throw new ApiError('This story has no saved progress.', null)
   return episode
+}
+
+/** The XP the story's replies have earned so far. */
+export function storyXp(episode: Episode) {
+  return episode.turns.reduce((sum, turn) => sum + (turn.response?.xpEarned ?? 0), 0)
 }
 
 export const episodeKey = (date: string, sessionId?: string) => ['episode', date, sessionId ?? 'new'] as const
@@ -199,26 +205,31 @@ export async function clarifyReview(sessionId: string, messageId: string, questi
   return response.answer
 }
 
-function toAdvanceResult(response: TutorResponse, sessionId: string, messageId?: string | null): AdvanceResult {
+function toAdvanceResult(response: TutorResponse, sessionId: string, messageId?: string | null, xpEarned?: number | null): AdvanceResult {
   return {
     ...toProgress(response, sessionId),
     feedback: response.response_review ? toFeedback(response.response_review) : undefined,
+    xpEarned: xpEarned ?? undefined,
     next: toPrompt(response, messageId),
   }
 }
 
 /**
  * `POST /api/v1/daily/chat/advance`: step 2 of a turn, the story's next message
- * (or its ending). It repeats the review from step 1 in `response_review`.
+ * (or its ending) and what the reply earned. It repeats the review from step 1
+ * in `response_review`.
  */
-export async function advanceEpisode(sessionId: string, signal?: AbortSignal): Promise<AdvanceResult> {
+export async function advanceEpisode(sessionId: string, signal?: AbortSignal): Promise<{ result: AdvanceResult; award?: XpAward }> {
   const response = await apiRequest<DailyTutorResponse>('api/v1/daily/chat/advance', {
     method: 'POST',
     body: { session_id: sessionId },
     signal,
     timeoutMs: TUTOR_TIMEOUT_MS,
   })
-  return toAdvanceResult(response, response.session_id, response.message_id)
+  return {
+    result: toAdvanceResult(response, response.session_id, response.message_id, response.xp?.earned),
+    award: response.xp ?? undefined,
+  }
 }
 
 /** The learner has answered the open turn and the story hasn't gone on yet. */
@@ -238,11 +249,11 @@ export function applyReview(episode: Episode, reply: string, feedback?: Feedback
  * The episode once the story goes on after the answered turn. The review it
  * repeats is only used if the turn has none yet (its review response was lost).
  */
-export function applyAdvance(episode: Episode, { feedback, next, ...progress }: AdvanceResult): Episode {
+export function applyAdvance(episode: Episode, { feedback, xpEarned, next, ...progress }: AdvanceResult): Episode {
   const turns = episode.turns.slice()
   const last = turns.length - 1
   const response = turns[last].response
-  if (response && !response.feedback && feedback) turns[last] = { ...turns[last], response: { ...response, feedback } }
+  if (response) turns[last] = { ...turns[last], response: { ...response, feedback: response.feedback ?? feedback, xpEarned } }
   if (next.finnish.trim()) turns.push({ prompt: next })
   return { ...episode, ...progress, turns }
 }

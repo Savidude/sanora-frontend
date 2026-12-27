@@ -198,6 +198,7 @@ export function mockStoryApi(
     clarify = () => Response.json({ session_id: turn.session_id, answer: 'Because **saarta** is partitive.' }),
     advance = () => Response.json(turn),
     history = () => Response.json(historyResponse),
+    xp = () => new Response('Not found', { status: 404 }),
     audio = (query) => Response.json(narrationResponse(query.get('message_id') ?? '')),
   }: {
     turn?: DailyTutorResponse
@@ -206,6 +207,8 @@ export function mockStoryApi(
     clarify?: Handler
     advance?: Handler
     history?: (sessionId: string | null) => Response
+    /** Not deployed by default, in which case the app shows no level. */
+    xp?: () => Response | Promise<Response>
     audio?: (query: URLSearchParams) => Response | Promise<Response>
   } = {},
 ) {
@@ -215,6 +218,7 @@ export function mockStoryApi(
     if (url.endsWith('/api/v1/daily/chat/initialize')) return initialize(body)
     if (url.endsWith('/api/v1/daily/chat/continue')) return continueChat(body)
     if (url.endsWith('/api/v1/daily/chat/advance')) return advance(body)
+    if (url.endsWith('/api/v1/xp')) return xp()
     if (url.endsWith('/api/v1/daily/chat/clarify')) return clarify(body)
     if (url.includes('/api/v1/daily/chat/history?')) return history(new URL(url).searchParams.get('session_id'))
     if (url.includes('/api/v1/daily/chat/audio?')) return audio(new URL(url).searchParams)
