@@ -18,6 +18,8 @@ export type TutorResponseReview = {
     corrections: TutorCorrection[]
     explanation: string
   } | null
+  /** The whole reply in correct Finnish. Missing or null on reviews from before it existed. */
+  corrected_message?: string | null
 }
 
 /**
@@ -50,6 +52,8 @@ export type DailyTutorResponse = {
   message_id?: string | null
   /** What the reply this responds to earned. `null` or missing on `initialize`, or if awarding it failed. */
   xp?: XpAward | null
+  /** On the story's last message: until when it can be listened to, or `null` if it can't be. */
+  replay_until?: string | null
 }
 
 /** Response of `POST /api/v1/daily/chat/continue`: only the review of the learner's reply. */
@@ -76,8 +80,8 @@ export type ClarifyResponse = {
 
 /**
  * Response of `GET /api/v1/daily/chat/audio?session_id=…&message_id=…`: the narration of one
- * tutor message. It is made in the background after the message arrives, so it can still be
- * `pending` (ask again shortly). `unavailable` means it couldn't be made.
+ * message (a learner's is read corrected). It is made in the background, a scene's when it is
+ * written and a reply's when it is first asked for, so it can still be `pending` (ask again shortly). `unavailable` means it couldn't be made.
  */
 export type NarrationResponse = {
   session_id: string
@@ -89,8 +93,8 @@ export type NarrationResponse = {
   expires_at?: string | null
 }
 
-/** A tutor response as stored in the session's history (no `session_id`, `message_id` or `xp` of its own). */
-export type TutorResponse = Omit<DailyTutorResponse, 'session_id' | 'message_id' | 'xp'>
+/** A tutor response as stored in the session's history (no `session_id`, `message_id`, `xp` or `replay_until` of its own). */
+export type TutorResponse = Omit<DailyTutorResponse, 'session_id' | 'message_id' | 'xp' | 'replay_until'>
 
 /** One entry of a session's history: something the learner sent, or the tutor's answer. */
 export type HistoryMessage =
@@ -105,6 +109,8 @@ export type HistoryMessage =
 export type DailyHistoryResponse = {
   session_id: string
   messages: HistoryMessage[]
+  /** Until when the finished story can be listened to, or `null` if it can't be. */
+  replay_until?: string | null
 }
 
 /** A word or phrase the learner can use in their reply. */
@@ -147,6 +153,8 @@ export type Feedback = {
   message: string
   /** The learner's reply in English, when the tutor gives one. */
   translation?: string
+  /** The whole reply in correct Finnish, when it had a mistake. Missing on older reviews. */
+  corrected?: string
   error?: {
     /** The part of the reply that was wrong, as the learner wrote it. */
     mistake: string
@@ -181,6 +189,8 @@ export type Episode = {
   /** Answered turns, then the open one. Once the story is complete, the last one is its ending. */
   turns: Turn[]
   complete: boolean
+  /** Until when the finished story can be listened to; `null` if it can't be. Missing if the backend doesn't say. */
+  replayUntil?: string | null
 }
 
 /** The story going on after an answered turn (`advance`, or the next tutor message in history). */

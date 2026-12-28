@@ -69,6 +69,7 @@ export function toFeedback(review: TutorResponseReview): Feedback {
     result,
     ...splitFeedback(review.feedback, result),
     translation: review.translation_en ?? undefined,
+    corrected: (details && review.corrected_message) || undefined,
     error: details
       ? {
           mistake: details.user_mistake,
@@ -122,7 +123,7 @@ export async function resumeEpisode(sessionId: string, signal?: AbortSignal): Pr
  * learner's message after it answers that turn, reviewed in the tutor message
  * that follows.
  */
-export function episodeFromHistory({ session_id, messages }: DailyHistoryResponse): Episode {
+export function episodeFromHistory({ session_id, messages, replay_until }: DailyHistoryResponse): Episode {
   let episode: Episode | undefined
   for (const entry of messages) {
     if (entry.role === 'user') {
@@ -143,12 +144,37 @@ export function episodeFromHistory({ session_id, messages }: DailyHistoryRespons
     }
   }
   if (!episode) throw new ApiError('This story has no saved progress.', null)
-  return episode
+  return { ...episode, replayUntil: replay_until }
 }
 
 /** The XP the story has earned so far, from replies and from reading scenes aloud. */
 export function storyXp(episode: Episode) {
   return episode.turns.reduce((sum, turn) => sum + (turn.response?.xpEarned ?? 0) + (turn.prompt.readingXp ?? 0), 0)
+}
+
+/** One message of a finished story, as it is listened to. */
+export type StoryClip = {
+  /** The message's ID, the handle for its audio. */
+  id: string
+  kind: 'scene' | 'reply'
+  title: string
+  /** How long its text is, for its share of the progress bar. */
+  length: number
+}
+
+/** The story's messages in the order they are listened to. */
+export function storyClips(episode: Episode): StoryClip[] {
+  const clips: StoryClip[] = []
+  episode.turns.forEach(({ prompt, response }, i) => {
+    if (prompt.messageId) {
+      clips.push({ id: prompt.messageId, kind: 'scene', title: response ? `Scene ${i + 1}` : 'The end', length: prompt.finnish.length })
+    }
+    if (response?.messageId) {
+      const { corrected } = response.feedback ?? {}
+      clips.push({ id: response.messageId, kind: 'reply', title: corrected ? 'Your reply, corrected' : 'Your reply', length: (corrected ?? response.text).length })
+    }
+  })
+  return clips
 }
 
 export const episodeKey = (date: string, sessionId?: string) => ['episode', date, sessionId ?? 'new'] as const
@@ -228,7 +254,7 @@ export async function advanceEpisode(sessionId: string, signal?: AbortSignal): P
     timeoutMs: TUTOR_TIMEOUT_MS,
   })
   return {
-    result: toAdvanceResult(response, response.session_id, response.message_id, response.xp?.earned),
+    result: { ...toAdvanceResult(response, response.session_id, response.message_id, response.xp?.earned), replayUntil: response.replay_until },
     award: response.xp ?? undefined,
   }
 }
@@ -260,9 +286,9 @@ export function applyAdvance(episode: Episode, { feedback, xpEarned, next, ...pr
 }
 
 /**
- * `GET /api/v1/daily/chat/audio`: the narration of one tutor message. The backend
- * starts making it as soon as the message is written, so it is usually `ready`;
- * while it is `pending`, ask again shortly.
+ * `GET /api/v1/daily/chat/audio`: the narration of one message. The backend
+ * makes a scene's audio when the scene is written, so it is usually `ready`, but a
+ * reply's only when it is first asked for. While it is `pending`, ask again shortly.
  */
 export function fetchNarration(sessionId: string, messageId: string, signal?: AbortSignal) {
   const query = new URLSearchParams({ session_id: sessionId, message_id: messageId })

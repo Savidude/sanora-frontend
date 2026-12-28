@@ -1,6 +1,7 @@
-import { BookOpenText, ChevronDown, CircleCheck, Languages, MessageCircleQuestionMark } from 'lucide-react'
+import { BookOpenText, ChevronDown, CircleCheck, Languages, MessageCircleQuestionMark, Volume2 } from 'lucide-react'
 import { useId, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { wrongWords } from './api'
 import { TONES } from './feedback-tones'
 import type { Feedback } from './types'
 
@@ -15,16 +16,28 @@ export type ClarifyControl = {
   pending: boolean
 }
 
+type ResponseBubbleProps = {
+  text: string
+  feedback?: Feedback
+  clarify?: ClarifyControl
+  /** The whole story is being listened to: show what is read, which is the reply corrected. */
+  listening?: boolean
+  /** This reply is the one being played. */
+  playing?: boolean
+}
+
 /** The learner's side of a finished turn: what they said and the tutor's verdict. */
-export function ResponseBubble({ text, feedback, clarify }: { text: string; feedback?: Feedback; clarify?: ClarifyControl }) {
+export function ResponseBubble({ text, feedback, clarify, listening = false, playing = false }: ResponseBubbleProps) {
+  const corrected = listening ? feedback?.corrected : undefined
   const tone = feedback && TONES[feedback.result]
   const StatusIcon = tone?.icon
 
   return (
     <div className="ml-auto flex w-full max-w-[88%] flex-col items-end gap-1.5">
       <p className="flex items-center gap-1.5 pr-1 text-label-sm tracking-wider uppercase">
-        <span className="text-text-muted">You said</span>
-        {tone && StatusIcon && (
+        <span className="text-text-muted">{corrected ? 'You said, corrected' : 'You said'}</span>
+        {playing && <Volume2 className="size-4 text-primary" aria-hidden />}
+        {!listening && tone && StatusIcon && (
           <span className={cn('flex items-center gap-0.5 normal-case', tone.statusClass)}>
             <StatusIcon className="size-3.5" aria-hidden />
             {tone.status}
@@ -33,17 +46,30 @@ export function ResponseBubble({ text, feedback, clarify }: { text: string; feed
       </p>
       <p
         lang="fi"
-        className="max-w-full rounded-lg rounded-tr-sm bg-text-headline px-4 py-3 text-body-lg font-semibold text-on-primary shadow-layer-1"
+        className={cn(
+          'max-w-full rounded-lg rounded-tr-sm bg-text-headline px-4 py-3 text-body-lg font-semibold text-on-primary shadow-layer-1',
+          playing && 'ring-2 ring-primary-container ring-offset-2 ring-offset-surface-subtle',
+        )}
       >
-        “{text}”
+        “{corrected ? <MarkedCorrection text={corrected} original={text} /> : text}”
       </p>
+      {corrected && (
+        <p className="pr-1 text-right text-bilingual-subtext text-text-muted">
+          You wrote: <span lang="fi">{text}</span>
+        </p>
+      )}
       {feedback?.translation && (
         <p lang="en" className="flex items-center gap-1 pr-1 text-label-md font-normal text-text-muted italic">
           <Languages className="size-3.5 shrink-0 text-primary not-italic" aria-hidden />
           {feedback.translation}
         </p>
       )}
-      {feedback && <FeedbackCard feedback={feedback} clarify={clarify} />}
+      {/* Hidden rather than removed, so it stays open or closed as the learner left it. */}
+      {feedback && (
+        <div hidden={listening} className="w-full">
+          <FeedbackCard feedback={feedback} clarify={clarify} />
+        </div>
+      )}
     </div>
   )
 }
@@ -185,6 +211,20 @@ function MarkedMistake({ text, wrongWords }: { text: string; wrongWords: string[
       <del key={i} className="font-extrabold text-error-base decoration-error-base">
         {part}
       </del>
+    ) : (
+      part
+    ),
+  )
+}
+
+/** The corrected reply with each word the learner didn't write underlined. */
+function MarkedCorrection({ text, original }: { text: string; original: string }) {
+  const changed = new Set(wrongWords(text, [{ finnish: original }]))
+  return text.split(/(\s+)/).map((part, i) =>
+    changed.has(bareWord(part)) ? (
+      <span key={i} data-changed className="text-tertiary-fixed-dim underline decoration-2 underline-offset-5">
+        {part}
+      </span>
     ) : (
       part
     ),

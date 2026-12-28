@@ -33,10 +33,12 @@ type PromptCardProps = {
   narration?: NarrationControl
   /** Reading the scene aloud. Missing where the browser can't recognise speech. */
   readAloud?: ReadAloudControl
+  /** Being played as part of the whole story. */
+  playing?: boolean
 }
 
 /** The tutor's side of a turn: the scene in Finnish with glosses, its question, the translation and hints. */
-export function PromptCard({ prompt, number, active, ending = false, narration, readAloud }: PromptCardProps) {
+export function PromptCard({ prompt, number, active, ending = false, narration, readAloud, playing = false }: PromptCardProps) {
   const { narrative, question } = useMemo(
     () =>
       ending
@@ -60,12 +62,14 @@ export function PromptCard({ prompt, number, active, ending = false, narration, 
         className={cn(
           'flex flex-col rounded-lg rounded-tl-sm border border-border-subtle bg-surface-pure p-space-md shadow-layer-1',
           active && 'ring-1 ring-primary/20',
+          playing && 'ring-2 ring-primary-container',
         )}
       >
         <header className="mb-2.5 flex items-center justify-between gap-space-sm border-b border-surface-muted pb-2">
           <h3 className="flex min-w-0 items-center gap-1.5 text-label-sm tracking-wider text-text-headline uppercase">
             <span className={cn('size-2 shrink-0 rounded-full bg-primary', (active || isReading) && 'motion-safe:animate-pulse')} aria-hidden />
-            <span className={cn('truncate', isReading && 'text-primary')}>{isReading ? 'Reading aloud' : ending ? 'Story ending' : 'Scene narrative'}</span>
+            <span className={cn('truncate', (isReading || playing) && 'text-primary')}>{isReading ? 'Reading aloud' : ending ? 'Story ending' : 'Scene narrative'}</span>
+            {playing && <Volume2 className="size-4 shrink-0 text-primary" aria-hidden />}
           </h3>
           <div className="flex shrink-0 items-center gap-1.5">
           {narration && narration.phase !== 'idle' && <SpeedToggle speed={narration.speed} onChange={narration.onSpeedChange} />}

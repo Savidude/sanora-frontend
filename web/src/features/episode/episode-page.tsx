@@ -1,10 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { getRouteApi, Link } from '@tanstack/react-router'
-import { ArrowLeft, BookOpenText, ChevronDown, CircleAlert, Medal, RotateCw, SendHorizontal } from 'lucide-react'
-import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type FormEvent } from 'react'
+import { ArrowLeft, BookOpenText, ChevronDown, CircleAlert, Medal, RotateCw, SendHorizontal, Volume2 } from 'lucide-react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { calendarQuery } from '@/features/calendar/api'
-import { formatLongDate } from '@/features/calendar/dates'
+import { formatDayMonth, formatLongDate, toDateKey } from '@/features/calendar/dates'
 import { showAward } from '@/features/xp/api'
 import { noteLevelBefore } from '@/features/xp/level-up'
 import { StoryXp } from '@/features/xp/story-xp'
@@ -12,7 +12,7 @@ import type { XpAward } from '@/features/xp/types'
 import { XpToast, type XpToastContent } from '@/features/xp/xp-toast'
 import { useKeyboardInset } from '@/lib/use-keyboard-inset'
 import { cn } from '@/lib/utils'
-import { applyReading, episodeKey, episodeQuery, readingXpOf, recordReading, storyXp } from './api'
+import { applyReading, episodeKey, episodeQuery, readingXpOf, recordReading, storyClips, storyXp } from './api'
 import { ClarifySheet } from './clarify-sheet'
 import { ResponseBubble, type ClarifyControl } from './feedback-card'
 import { PromptCard, type NarrationControl, type ReadAloudControl } from './prompt-card'
@@ -20,9 +20,11 @@ import { ReadAloudDock } from './read-aloud/read-aloud-dock'
 import { markSeen, seen } from './read-aloud/first-use'
 import { ReadAloudIntro } from './read-aloud/read-aloud-intro'
 import { useReadAloud } from './read-aloud/use-read-aloud'
+import { StoryAudioDock } from './story-audio-dock'
 import type { Episode } from './types'
 import { useClarifications, type Clarification } from './use-clarifications'
 import { useNarration } from './use-narration'
+import { useStoryAudio, type StoryAudioView } from './use-story-audio'
 import { useTurn, type TurnStep } from './use-turn'
 
 const route = getRouteApi('/_authenticated/story/$date')
@@ -122,6 +124,10 @@ export function EpisodePage() {
     onSpeedChange: narration.setSpeed,
   })
 
+  // Listening to the whole story once it is complete.
+  const clips = useMemo(() => (data?.complete ? storyClips(data) : []), [data])
+  const storyAudio = useStoryAudio(clips, narration)
+
   const [intro, setIntro] = useState<{ key: string; words: string[] }>()
   const [tipDismissed, setTipDismissed] = useState(() => seen('tip'))
   const dismissTip = () => {
@@ -154,7 +160,7 @@ export function EpisodePage() {
       <EpisodeHeader date={date} title={story?.title} episode={data} />
 
       <main className="mx-auto flex w-full max-w-xl flex-1 flex-col gap-5 px-3.5 pt-[calc(5.5rem+env(safe-area-inset-top))] pb-[calc(9rem+env(safe-area-inset-bottom)+var(--keyboard-inset))]"
-        style={readAloud.active ? { paddingBottom: 'calc(14rem + env(safe-area-inset-bottom))' } : undefined}
+        style={readAloud.active || storyAudio.view ? { paddingBottom: 'calc(16rem + env(safe-area-inset-bottom))' } : undefined}
       >
         {episode.isPending ? (
           <EpisodeSkeleton resuming={session != null} />
@@ -191,6 +197,15 @@ export function EpisodePage() {
             onClarify={setClarifying}
             narration={narrationOf}
             readAloud={readAloudOf}
+            listening={storyAudio.view}
+            onListen={
+              clips.length > 0
+                ? () => {
+                    readAloud.stop()
+                    storyAudio.start()
+                  }
+                : undefined
+            }
           />
         )}
       </main>
@@ -215,6 +230,20 @@ export function EpisodePage() {
       />
 
       {readAloud.active && <ReadAloudDock view={readAloud.active} earned={readingXp} onStop={readAloud.stop} onSkip={readAloud.skip} onRetry={readAloud.retry} />}
+
+      {storyAudio.view && (
+        <StoryAudioDock
+          view={storyAudio.view}
+          speed={narration.speed}
+          onSpeedChange={narration.setSpeed}
+          onToggle={storyAudio.toggle}
+          onPrevious={storyAudio.previous}
+          onNext={storyAudio.next}
+          onClose={storyAudio.close}
+          subscribeProgress={narration.subscribeProgress}
+          getProgress={narration.getProgress}
+        />
+      )}
 
       {data && !data.complete && !readAloud.active && (
         <ReplyDock
@@ -303,9 +332,26 @@ type ConversationProps = {
   narration: (messageId: string) => NarrationControl
   /** Reading a scene aloud, by its key; the tip is offered on the scene waiting for a reply. */
   readAloud: (key: string, offerTip: boolean) => ReadAloudControl | undefined
+  /** Present while the whole story is being listened to. */
+  listening?: StoryAudioView
+  /** Listen to the whole story. Missing if it has no audio. */
+  onListen?: () => void
 }
 
-function Conversation({ episode, justPlayed, prologue, turn, advanceError, onRetryAdvance, clarifications, onClarify, narration, readAloud }: ConversationProps) {
+function Conversation({
+  episode,
+  justPlayed,
+  prologue,
+  turn,
+  advanceError,
+  onRetryAdvance,
+  clarifications,
+  onClarify,
+  narration,
+  readAloud,
+  listening,
+  onListen,
+}: ConversationProps) {
   const pendingReply = turn.step === 'reviewing' ? turn.reply : undefined
   const latestReviewRef = useRef<HTMLDivElement>(null)
   const typingRef = useRef<HTMLDivElement>(null)
@@ -320,6 +366,15 @@ function Conversation({ episode, justPlayed, prologue, turn, advanceError, onRet
     if (pendingReply != null) typingRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'end' })
   }, [pendingReply])
 
+  // While the story is listened to, keep the message being played in view.
+  const playingId = listening && listening.phase !== 'ended' ? listening.clips[listening.step].id : undefined
+  const playingRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!playingId) return
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    playingRef.current?.scrollIntoView?.({ behavior: still ? 'auto' : 'smooth', block: 'start' })
+  }, [playingId])
+
   return (
     <>
       {prologue && <PrologueCard text={prologue} />}
@@ -332,23 +387,38 @@ function Conversation({ episode, justPlayed, prologue, turn, advanceError, onRet
         const number = i + 1
         // Only reviews the backend stored a message for can be asked about.
         const messageId = turn.response?.messageId
+        const scenePlaying = playingId !== undefined && turn.prompt.messageId === playingId
+        const replyPlaying = playingId !== undefined && messageId === playingId
         const clarify = messageId ? clarifyControl(messageId, clarifications(messageId), onClarify) : undefined
         return (
           <Fragment key={i}>
             <div className="flex flex-col gap-5">
               <TurnDivider label={isEnding ? 'The end' : `Turn ${number} • Read & respond`} />
-              <PromptCard
-                prompt={turn.prompt}
-                number={number}
-                active={isOpen}
-                ending={isEnding}
-                narration={turn.prompt.messageId ? narration(turn.prompt.messageId) : undefined}
-                readAloud={readAloud(sceneKey(i), isOpen)}
-              />
+              {/* Always the same card, so the translations the learner opened stay open. */}
+              <div ref={scenePlaying ? playingRef : undefined} className="scroll-mt-24">
+                <PromptCard
+                  prompt={turn.prompt}
+                  number={number}
+                  active={isOpen}
+                  ending={isEnding}
+                  narration={turn.prompt.messageId && !listening ? narration(turn.prompt.messageId) : undefined}
+                  readAloud={listening ? undefined : readAloud(sceneKey(i), isOpen)}
+                  playing={scenePlaying}
+                />
+              </div>
             </div>
             {turn.response && (
               <div ref={i === lastAnswered ? latestReviewRef : undefined} className="scroll-mt-24">
-                <ResponseBubble text={turn.response.text} feedback={turn.response.feedback} clarify={clarify} />
+                {/* Leaves the end of the scene it answers in view. */}
+                <div ref={replyPlaying ? playingRef : undefined} className="scroll-mt-48">
+                  <ResponseBubble
+                    text={turn.response.text}
+                    feedback={turn.response.feedback}
+                    clarify={clarify}
+                    listening={listening !== undefined}
+                    playing={replyPlaying}
+                  />
+                </div>
               </div>
             )}
           </Fragment>
@@ -381,7 +451,16 @@ function Conversation({ episode, justPlayed, prologue, turn, advanceError, onRet
         </section>
       )}
 
-      {episode.complete && <StoryComplete turns={episode.totalTurns} xpEarned={storyXp(episode)} justPlayed={justPlayed} />}
+      {episode.complete && (
+        <StoryComplete
+          turns={episode.totalTurns}
+          xpEarned={storyXp(episode)}
+          justPlayed={justPlayed}
+          replayUntil={episode.replayUntil}
+          listening={listening !== undefined}
+          onListen={onListen}
+        />
+      )}
     </>
   )
 }
@@ -447,16 +526,63 @@ function TypingIndicator({ label }: { label: string }) {
   )
 }
 
-function StoryComplete({ turns, xpEarned, justPlayed }: { turns: number; xpEarned: number; justPlayed: boolean }) {
+type StoryCompleteProps = {
+  turns: number
+  xpEarned: number
+  justPlayed: boolean
+  replayUntil?: string | null
+  /** The story is being listened to, so the card is out of the way. */
+  listening: boolean
+  onListen?: () => void
+}
+
+function StoryComplete({ turns, xpEarned, justPlayed, replayUntil, listening, onListen }: StoryCompleteProps) {
+  const cardRef = useRef<HTMLElement>(null)
+  const listenRef = useRef<HTMLButtonElement>(null)
+
+  // Closing the player comes back to this card.
+  const wasListening = useRef(false)
+  useEffect(() => {
+    if (wasListening.current && !listening) {
+      cardRef.current?.scrollIntoView?.({ block: 'center' })
+      listenRef.current?.focus({ preventScroll: true })
+    }
+    wasListening.current = listening
+  }, [listening])
+
+  const endsAt = replayUntil ? new Date(replayUntil) : undefined
+  // As of when the card appeared; the backend has the last word.
+  const [now] = useState(() => Date.now())
+  const canListen = onListen !== undefined && endsAt !== undefined && endsAt.getTime() > now
+
   return (
-    <section className="flex flex-col items-center gap-space-sm rounded-lg border border-container-blue-soft bg-surface-pure p-space-lg text-center shadow-layer-2">
+    // Hidden rather than removed, so a level-up isn't celebrated again.
+    <section ref={cardRef} hidden={listening} className="flex flex-col items-center gap-space-sm rounded-lg border border-container-blue-soft bg-surface-pure p-space-lg text-center shadow-layer-2">
       <span className="flex size-11 items-center justify-center rounded-full bg-container-blue-subtle text-primary">
         <Medal className="size-6" aria-hidden />
       </span>
       <h2 className="text-headline-md text-text-headline">Story complete</h2>
       <p className="text-body-md text-text-muted">You finished all {turns} turns. Hienoa työtä!</p>
       <StoryXp earned={xpEarned} justPlayed={justPlayed} />
-      <Button asChild className="mt-space-xs w-full shadow-layer-2">
+      {canListen ? (
+        <>
+          <Button ref={listenRef} className="mt-space-xs w-full shadow-layer-2" onClick={onListen}>
+            <Volume2 className="size-4.5" aria-hidden />
+            Listen to your story
+          </Button>
+          <p className="mb-space-sm text-bilingual-subtext font-normal text-balance text-text-muted">
+            Hear the whole conversation. Available until {formatDayMonth(toDateKey(endsAt))}.
+          </p>
+        </>
+      ) : (
+        // An older backend doesn't say, and can't play stories.
+        replayUntil !== undefined && (
+          <p className="mb-space-sm text-bilingual-subtext font-normal text-text-muted">
+            Listening isn't available for this story. You can listen to a story for 7 days after you start it.
+          </p>
+        )
+      )}
+      <Button asChild variant={canListen ? 'secondary' : undefined} className="mt-space-xs w-full shadow-layer-2">
         <Link to="/">
           <ArrowLeft className="size-4.5" aria-hidden />
           Back to Calendar

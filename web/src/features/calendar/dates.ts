@@ -65,10 +65,12 @@ function dateFromKey(dateKey: string) {
 
 const monthTitleFormat = new Intl.DateTimeFormat('en', { month: 'long', year: 'numeric' })
 const shortDateFormat = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' })
+const dayMonthFormat = new Intl.DateTimeFormat('en-GB', { month: 'long', day: 'numeric' })
 const longDateFormat = new Intl.DateTimeFormat('en', { weekday: 'long', month: 'long', day: 'numeric' })
 
 export const formatMonthTitle = (month: MonthKey) => monthTitleFormat.format(dateFromKey(`${month}-01`))
 export const formatShortDate = (dateKey: string) => shortDateFormat.format(dateFromKey(dateKey))
+export const formatDayMonth = (dateKey: string) => dayMonthFormat.format(dateFromKey(dateKey))
 export const formatLongDate = (dateKey: string) => longDateFormat.format(dateFromKey(dateKey))
 
 const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)

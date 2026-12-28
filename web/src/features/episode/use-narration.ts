@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ApiError } from '@/lib/api'
 import { fetchNarration } from './api'
+import type { NarrationResponse } from './types'
 
 export type NarrationPhase = 'idle' | 'loading' | 'playing' | 'paused'
 export type NarrationSpeed = 1 | 0.75
@@ -54,6 +55,19 @@ const MESSAGES = {
   playback: "Couldn't play the narration. Try again.",
 }
 
+/**
+ * Follows one message's audio when it is part of a longer listen (the whole
+ * story). Failures go here instead of being shown on the message's card.
+ */
+export type NarrationFollower = {
+  onEnded: () => void
+  /**
+   * `unavailable`: there is no audio to wait for. `playback`: it broke off, so its link
+   * may have expired. `failed`: the backend couldn't be asked, most likely offline.
+   */
+  onFailed: (reason: 'unavailable' | 'playback' | 'failed') => void
+}
+
 type State = { activeId?: string; phase: NarrationPhase; errors: Record<string, string>; speed: NarrationSpeed }
 
 class Unavailable extends Error {}
@@ -73,8 +87,10 @@ function wait(ms: number, signal: AbortSignal) {
   })
 }
 
+const isUnavailable = (error: unknown) => error instanceof Unavailable || (error instanceof ApiError && error.status === 404)
+
 function errorMessage(error: unknown) {
-  if (error instanceof Unavailable || (error instanceof ApiError && error.status === 404)) return MESSAGES.unavailable
+  if (isUnavailable(error)) return MESSAGES.unavailable
   if (error instanceof TooSlow) return MESSAGES.slow
   return MESSAGES.failed
 }
@@ -95,10 +111,27 @@ export function useNarration(sessionId: string | undefined, turnCount: number) {
   }, [state])
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const links = useRef(new Map<string, { url: string; expiresAt: number }>())
+  const preloading = useRef(new Set<string>())
   const request = useRef<AbortController | null>(null)
   // The link and message of the scene being played, so events from the silent clip are ignored.
   const playingUrl = useRef<string | null>(null)
   const playingId = useRef<string | null>(null)
+  const follower = useRef<NarrationFollower | null>(null)
+  // Counts what was started or stopped, so a `play()` that settles late is ignored.
+  const run = useRef(0)
+
+  // How far the audio has got, 0–1. Not state: it changes several times a second.
+  const progress = useRef(0)
+  const progressListeners = useRef(new Set<() => void>())
+  const setProgress = useCallback((value: number) => {
+    progress.current = value
+    progressListeners.current.forEach((listener) => listener())
+  }, [])
+  const subscribeProgress = useCallback((listener: () => void) => {
+    progressListeners.current.add(listener)
+    return () => void progressListeners.current.delete(listener)
+  }, [])
+  const getProgress = useCallback(() => progress.current, [])
 
   const setError = (messageId: string, error: string) =>
     setState((current) => ({ ...current, activeId: undefined, phase: 'idle', errors: { ...current.errors, [messageId]: error } }))
@@ -114,7 +147,14 @@ export function useNarration(sessionId: string | undefined, turnCount: number) {
       if (!fromScene()) return
       playingUrl.current = null
       playingId.current = null
+      run.current++
       setState((current) => ({ ...current, activeId: undefined, phase: 'idle' }))
+      const following = follower.current
+      follower.current = null
+      following?.onEnded()
+    })
+    element.addEventListener('timeupdate', () => {
+      if (fromScene() && element.duration > 0 && Number.isFinite(element.duration)) setProgress(element.currentTime / element.duration)
     })
     element.addEventListener('pause', () => {
       if (fromScene() && !element.ended) setState((current) => (current.phase === 'playing' ? { ...current, phase: 'paused' } : current))
@@ -135,11 +175,17 @@ export function useNarration(sessionId: string | undefined, turnCount: number) {
       links.current.delete(messageId)
       playingUrl.current = null
       playingId.current = null
-      setError(messageId, MESSAGES.playback)
+      run.current++
+      const following = follower.current
+      follower.current = null
+      if (following) {
+        setState((current) => ({ ...current, activeId: undefined, phase: 'idle' }))
+        following.onFailed('playback')
+      } else setError(messageId, MESSAGES.playback)
     })
     audioRef.current = element
     return element
-  }, [])
+  }, [setProgress])
 
   /** Silence the audio and cancel any fetch, without touching state. */
   const silence = useCallback(() => {
@@ -147,6 +193,8 @@ export function useNarration(sessionId: string | undefined, turnCount: number) {
     request.current = null
     playingUrl.current = null
     playingId.current = null
+    follower.current = null
+    run.current++
     audioRef.current?.pause()
   }, [])
 
@@ -178,23 +226,29 @@ export function useNarration(sessionId: string | undefined, turnCount: number) {
   )
 
   async function link(messageId: string, signal: AbortSignal) {
-    const cached = links.current.get(messageId)
-    if (cached && cached.expiresAt - LINK_MARGIN_MS > Date.now()) return cached.url
+    const cached = cachedLink(messageId)
+    if (cached) return cached
     if (!sessionId) throw new Unavailable()
     for (let poll = 0; poll < MAX_POLLS; poll++) {
       if (poll > 0) await wait(POLL_INTERVAL_MS, signal)
       const response = await fetchNarration(sessionId, messageId, signal)
       if (response.status === 'unavailable') throw new Unavailable()
-      if (response.status === 'ready' && response.audio_url) {
-        const expiresAt = response.expires_at ? Date.parse(response.expires_at) : Date.now() + 10 * 60_000
-        links.current.set(messageId, { url: response.audio_url, expiresAt })
-        return response.audio_url
-      }
+      const url = remember(messageId, response)
+      if (url) return url
     }
     throw new TooSlow()
   }
 
+  /** Keeps the link of a message that is ready, and returns it. */
+  function remember(messageId: string, response: NarrationResponse) {
+    if (response.status !== 'ready' || !response.audio_url) return undefined
+    const expiresAt = response.expires_at ? Date.parse(response.expires_at) : Date.now() + 10 * 60_000
+    links.current.set(messageId, { url: response.audio_url, expiresAt })
+    return response.audio_url
+  }
+
   async function play(element: HTMLAudioElement, url: string, messageId: string) {
+    const started = ++run.current
     playingUrl.current = url
     playingId.current = messageId
     element.src = url
@@ -203,19 +257,25 @@ export function useNarration(sessionId: string | undefined, turnCount: number) {
     element.playbackRate = stateRef.current.speed
     try {
       await element.play()
-      setState((current) => (current.activeId === messageId ? { ...current, phase: 'playing' } : current))
+      if (run.current === started) setState((current) => (current.activeId === messageId ? { ...current, phase: 'playing' } : current))
     } catch {
       // The browser refused to start without a tap: the next tap plays it.
-      setState((current) => (current.activeId === messageId ? { ...current, phase: 'paused' } : current))
+      if (run.current === started) setState((current) => (current.activeId === messageId ? { ...current, phase: 'paused' } : current))
     }
+  }
+
+  /** Whether a link is at hand, so the audio can start straight away. */
+  function cachedLink(messageId: string) {
+    const cached = links.current.get(messageId)
+    return cached && cached.expiresAt - LINK_MARGIN_MS > Date.now() ? cached.url : undefined
   }
 
   /** Play, pause or resume a scene's narration. Must be called from the tap itself. */
   function toggle(messageId: string) {
     const current = state
-    const element = audio()
 
     if (current.activeId === messageId) {
+      const element = audio()
       if (current.phase === 'playing') {
         element.pause()
         setState((s) => ({ ...s, phase: 'paused' }))
@@ -227,16 +287,26 @@ export function useNarration(sessionId: string | undefined, turnCount: number) {
       }
       return
     }
+    start(messageId)
+  }
 
+  /**
+   * Play a message from its beginning, instead of whatever was playing. Must be
+   * called from a tap, or after something this hook played within one has ended.
+   */
+  function start(messageId: string, following?: NarrationFollower) {
+    const element = audio()
     stop()
+    follower.current = following ?? null
+    setProgress(0)
     setState((s) => {
       const { [messageId]: _cleared, ...errors } = s.errors
       return { ...s, activeId: messageId, phase: 'loading', errors }
     })
 
-    const cached = links.current.get(messageId)
-    if (cached && cached.expiresAt - LINK_MARGIN_MS > Date.now()) {
-      void play(element, cached.url, messageId)
+    const cached = cachedLink(messageId)
+    if (cached) {
+      void play(element, cached, messageId)
       return
     }
 
@@ -255,8 +325,20 @@ export function useNarration(sessionId: string | undefined, turnCount: number) {
       .catch((error: unknown) => {
         if (controller.signal.aborted) return
         request.current = null
-        setError(messageId, errorMessage(error))
+        if (!following) return setError(messageId, errorMessage(error))
+        stop()
+        following.onFailed(isUnavailable(error) || error instanceof TooSlow ? 'unavailable' : 'failed')
       })
+  }
+
+  /** Get a message's link ready, so it starts without a gap. Failures show up when it is played. */
+  function preload(messageId: string) {
+    if (!sessionId || cachedLink(messageId) || preloading.current.has(messageId)) return
+    preloading.current.add(messageId)
+    fetchNarration(sessionId, messageId)
+      .then((response) => remember(messageId, response))
+      .catch(() => {})
+      .finally(() => preloading.current.delete(messageId))
   }
 
   function setSpeed(speed: NarrationSpeed) {
@@ -275,8 +357,13 @@ export function useNarration(sessionId: string | undefined, turnCount: number) {
       error: state.errors[messageId],
       speed: state.speed,
     }),
+    speed: state.speed,
     toggle,
+    start,
+    preload,
     setSpeed,
     stop,
+    subscribeProgress,
+    getProgress,
   }
 }
