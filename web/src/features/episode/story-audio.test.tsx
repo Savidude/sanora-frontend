@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, act, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { fetchAuthSession, getCurrentUser } from 'aws-amplify/auth'
 import type { MockInstance } from 'vitest'
@@ -180,6 +180,21 @@ describe('Listening to a finished story', () => {
     expect(within(first()).getByRole('button', { name: /tyhjän/ })).toHaveAttribute('aria-expanded', 'true')
     expect(within(first()).getByRole('button', { name: 'Listen to scene' })).toBeInTheDocument()
     expect(listenButton()).toHaveFocus()
+  })
+
+  it('still has the opened words open when the learner comes back to the story', async () => {
+    const word = (name: RegExp) => within(screen.getByRole('article', { name: 'Scene 1' })).getByRole('button', { name })
+    let user = await open()
+    await user.click(word(/näkee/))
+    await user.click(word(/tyhjän/))
+    await user.click(word(/tyhjän/))
+    cleanup()
+
+    user = await open()
+    expect(word(/näkee/)).toHaveAttribute('aria-expanded', 'true')
+    expect(word(/tyhjän/)).toHaveAttribute('aria-expanded', 'false')
+    await startListening(user)
+    expect(word(/näkee/)).toHaveAttribute('aria-expanded', 'true')
   })
 
   it('shows replies as they are read: corrected, with the changes marked', async () => {

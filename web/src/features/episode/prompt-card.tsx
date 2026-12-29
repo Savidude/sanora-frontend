@@ -1,6 +1,7 @@
 import { ChevronDown, CircleAlert, CircleHelp, Languages, Lightbulb, LoaderCircle, Mic, MicOff, Pause, Volume2 } from 'lucide-react'
 import { Fragment, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { isWordOpened, setWordOpened } from './opened-words'
 import { parseGlosses, parsePrompt, type TextSegment } from './prompt-text'
 import type { ReadAloudView } from './read-aloud/use-read-aloud'
 import { countWords, splitWords, wordsOf } from './read-aloud/words'
@@ -111,7 +112,7 @@ export function PromptCard({ prompt, number, active, ending = false, narration, 
         )}
 
         <p lang="fi" className="text-body-lg leading-[2.4] text-text-headline">
-          <Segments segments={narrative} reading={reading} />
+          <Segments segments={narrative} messageId={prompt.messageId} part="scene" reading={reading} />
         </p>
 
         {question && (
@@ -121,7 +122,7 @@ export function PromptCard({ prompt, number, active, ending = false, narration, 
                 Kysymys
               </span>
               <span>
-                <Segments segments={question} reading={reading} start={narrativeWords.length} />
+                <Segments segments={question} messageId={prompt.messageId} part="question" reading={reading} start={narrativeWords.length} />
               </span>
             </p>
             <CircleHelp className="size-4.5 shrink-0 text-primary" aria-hidden />
@@ -301,7 +302,20 @@ function Words({ text, start, reading }: { text: string; start: number; reading:
 }
 
 /** `start` is the place in the scene of the first word of `segments`, when the words are being read. */
-function Segments({ segments, reading, start = 0 }: { segments: TextSegment[]; reading?: Reading; start?: number }) {
+function Segments({
+  segments,
+  messageId,
+  part,
+  reading,
+  start = 0,
+}: {
+  segments: TextSegment[]
+  /** Whose words these are, for remembering the ones opened. Missing if the message wasn't stored. */
+  messageId?: string
+  part: 'scene' | 'question'
+  reading?: Reading
+  start?: number
+}) {
   let index = start
   return segments.map((segment, i) => {
     const text = segment.kind === 'text' ? segment.text : segment.word
@@ -310,7 +324,7 @@ function Segments({ segments, reading, start = 0 }: { segments: TextSegment[]; r
     const content = reading ? <Words text={text} start={first} reading={reading} /> : text
     if (segment.kind === 'text') return <Fragment key={i}>{content}</Fragment>
     if (segment.gloss) return <GlossedTerm key={i} word={content} gloss={segment.gloss} />
-    if (segment.translation) return <TranslatableTerm key={i} word={content} translation={segment.translation} />
+    if (segment.translation) return <TranslatableTerm key={i} word={content} translation={segment.translation} messageId={messageId} place={`${part}:${i}`} />
     return <Fragment key={i}>{content}</Fragment>
   })
 }
@@ -330,15 +344,20 @@ function GlossedTerm({ word, gloss }: { word: ReactNode; gloss: string }) {
 }
 
 /** Any other word or phrase: a thin solid underline; tapping it shows its English beneath. */
-function TranslatableTerm({ word, translation }: { word: ReactNode; translation: string }) {
-  const [shown, setShown] = useState(false)
+function TranslatableTerm({ word, translation, messageId, place }: { word: ReactNode; translation: string; messageId?: string; place: string }) {
+  const [shown, setShown] = useState(() => messageId !== undefined && isWordOpened(messageId, place))
+
+  function toggle() {
+    setShown(!shown)
+    if (messageId) setWordOpened(messageId, place, !shown)
+  }
 
   return (
     <button
       type="button"
       aria-expanded={shown}
       title={shown ? undefined : 'Show translation'}
-      onClick={() => setShown((isShown) => !isShown)}
+      onClick={toggle}
       className={cn(
         'group -mx-0.5 inline-flex cursor-pointer flex-col items-center rounded-sm px-0.5 align-baseline leading-[inherit] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-primary-container/40',
         shown ? 'bg-container-blue-subtle' : 'hover:bg-container-blue-subtle',

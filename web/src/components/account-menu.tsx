@@ -10,6 +10,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { forgetOpenedWords } from '@/features/episode/opened-words'
 import { forgetSavedSessions } from '@/features/episode/saved-sessions'
 import { forgetXp } from '@/features/xp/api'
 import { forgetCelebratedLevel } from '@/features/xp/level-up'
@@ -24,6 +25,7 @@ export function AccountMenu({ name }: { name: string }) {
     setSigningOut(true)
     try {
       forgetSavedSessions()
+      forgetOpenedWords()
       await signOut()
     } finally {
       await router.navigate({ to: '/sign-in' })
